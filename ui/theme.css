@@ -1,0 +1,211 @@
+/*
+ * AGY UI Kit — Starter Theme Stylesheet
+ * All rules are scoped under html[data-agy-ui-kit] so tearing down the kit
+ * immediately restores the stock Antigravity UI without leftovers.
+ */
+
+html[data-agy-ui-kit] {
+  --agy-kit-accent: #5b8cff;
+  --agy-kit-pill-bg: rgba(18, 20, 26, 0.82);
+  --agy-kit-pill-border: rgba(255, 255, 255, 0.14);
+  --agy-kit-pill-fg: #eef2ff;
+}
+
+@media (prefers-color-scheme: light) {
+  html[data-agy-ui-kit] {
+    --agy-kit-pill-bg: rgba(248, 250, 252, 0.88);
+    --agy-kit-pill-border: rgba(15, 23, 42, 0.14);
+    --agy-kit-pill-fg: #0f172a;
+  }
+}
+
+/* Optional compact density toggle (driven by config.compactDensity) */
+html[data-agy-ui-kit-compact="1"] {
+  --agy-kit-spacing-scale: 0.92;
+}
+
+/* Minimal status pill for verifying live injection & Sidecar bridge roundtrip */
+#agy-ui-kit-pill {
+  position: fixed;
+  right: 14px;
+  bottom: 12px;
+  z-index: 2147483000;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--agy-kit-pill-border);
+  background: var(--agy-kit-pill-bg);
+  color: var(--agy-kit-pill-fg);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  user-select: none;
+  opacity: 0.78;
+  transition: opacity 160ms ease, transform 160ms ease, border-color 160ms ease;
+}
+
+#agy-ui-kit-pill:hover {
+  opacity: 1;
+  transform: translateY(-1px);
+  border-color: var(--agy-kit-accent);
+}
+
+#agy-ui-kit-pill .agy-kit-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--agy-kit-accent);
+  box-shadow: 0 0 8px var(--agy-kit-accent);
+}
+
+/* ── Starry Slime-Cat (F3) & Dreamy Catgirl (D1) Desktop Pet Stage ── */
+#agy-ui-kit-pet-stage {
+  position: fixed;
+  z-index: 2147482500;
+  pointer-events: none;
+  overflow: visible;
+  user-select: none;
+}
+
+#agy-ui-kit-pet-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  will-change: transform;
+  filter: drop-shadow(0 3px 6px rgba(18, 16, 40, 0.34));
+}
+
+#agy-ui-kit-pet-hit,
+.agy-pet-subagent-hit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  cursor: grab;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  border-radius: 46% 46% 36% 36%;
+}
+
+#agy-ui-kit-pet-hit:active,
+.agy-pet-subagent-hit:active {
+  cursor: grabbing;
+}
+
+#agy-ui-kit-pet-prop {
+  position: absolute;
+  right: 16px;
+  bottom: 0;
+  pointer-events: none;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: drop-shadow(0 0 8px rgba(184, 158, 255, 0.35));
+}
+
+#agy-ui-kit-pet-menu {
+  position: fixed;
+  z-index: 2147483500;
+  width: 236px;
+  max-height: 380px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 12px;
+  border: 1px solid rgba(168, 139, 245, 0.32);
+  background: rgba(18, 20, 32, 0.94);
+  color: #eef2ff;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+  font-size: 12px;
+  overflow: hidden;
+}
+
+@media (prefers-color-scheme: light) {
+  #agy-ui-kit-pet-menu {
+    background: rgba(250, 250, 255, 0.95);
+    color: #1e1b4b;
+    border-color: rgba(124, 108, 224, 0.28);
+    box-shadow: 0 12px 30px rgba(30, 27, 75, 0.16);
+  }
+}
+
+.agy-pet-menu-hdr {
+  padding: 8px 10px 6px;
+  font-weight: 600;
+  font-size: 12px;
+  border-bottom: 1px solid rgba(168, 139, 245, 0.2);
+}
+
+.agy-pet-menu-quick {
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(168, 139, 245, 0.16);
+}
+
+.agy-pet-menu-quick button {
+  flex: 1;
+  padding: 4px 5px;
+  border-radius: 6px;
+  border: 1px solid rgba(168, 139, 245, 0.3);
+  background: rgba(168, 139, 245, 0.12);
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.agy-pet-menu-quick button:hover {
+  border-color: #e396eb;
+  background: rgba(227, 150, 235, 0.22);
+}
+
+.agy-pet-menu-list {
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agy-pet-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.agy-pet-menu-item:hover {
+  background: rgba(168, 139, 245, 0.18);
+}
+
+.agy-pet-menu-item.active {
+  background: rgba(168, 139, 245, 0.28);
+  font-weight: 600;
+}
+
+.agy-pet-menu-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  opacity: 0.72;
+  min-width: 28px;
+}

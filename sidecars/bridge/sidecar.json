@@ -1,0 +1,10 @@
+{
+  "command": "node",
+  "args": [
+    "daemon.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "AGY UI Kit Bridge",
+  "description": "Clean-room minimal Sidecar daemon for live CDP UI injection, hot-reload, and local config sync.",
+  "has_web_ui": false
+}

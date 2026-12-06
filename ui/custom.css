@@ -1,0 +1,14 @@
+/*
+ * Your personal CSS playground!
+ * Run `npm run watch`, edit rules below, and save — changes apply live to
+ * running Antigravity windows without restarting the app.
+ *
+ * Tip: run `npm run probe` to inspect real `data-testid` anchors in the current
+ * Antigravity version before writing selectors.
+ */
+
+/* Example:
+html[data-agy-ui-kit] [data-testid="agent-input-box"] {
+  border-color: color-mix(in srgb, var(--agy-kit-accent) 45%, transparent);
+}
+*/

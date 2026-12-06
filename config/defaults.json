@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "accentColor": "#9d8cff",
+  "compactDensity": false,
+  "showStatusPill": false,
+  "enableMenuHelper": false,
+  "pollIntervalMs": 3000,
+  "pet": {
+    "enabled": true,
+    "initialForm": "big_slime",
+    "enableCatgirl": false,
+    "displaySize": 84,
+    "slimeScale": 0.80,
+    "bigSlimeScale": 1.32,
+    "catgirlScale": 1.28,
+    "slimeTheme": "starlight",
+    "showHabitatProp": true,
+    "autoBehavior": true,
+    "calmMode": true,
+    "idleSleepSec": 90
+  }
+}

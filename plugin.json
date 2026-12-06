@@ -1,0 +1,6 @@
+{
+  "name": "agy-ui-kit",
+  "displayName": "AGY UI Kit",
+  "description": "Clean-room starter plugin for non-invasive Antigravity UI customization via Sidecar + local CDP.",
+  "version": "0.1.0"
+}

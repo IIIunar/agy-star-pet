@@ -1,0 +1,29 @@
+{
+  "name": "agy-ui-kit",
+  "version": "0.1.0",
+  "description": "Clean-room Starry Slime-Cat Desktop Pet & non-invasive Antigravity UI customization kit via Sidecar + local CDP.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/IIIunar/agy-star-pet.git"
+  },
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "doctor": "node tools/cli.mjs doctor",
+    "probe": "node tools/cli.mjs probe",
+    "inject": "node tools/cli.mjs inject",
+    "watch": "node tools/cli.mjs watch",
+    "remove": "node tools/cli.mjs remove",
+    "deploy": "node tools/cli.mjs deploy",
+    "undeploy": "node tools/cli.mjs undeploy",
+    "launcher": "node tools/cli.mjs launcher",
+    "preview": "node tools/preview-server.mjs",
+    "build:preview": "node tools/build-preview.mjs",
+    "daemon": "node sidecars/bridge/daemon.mjs",
+    "test": "node --test test/*.test.mjs"
+  }
+}

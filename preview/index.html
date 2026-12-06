@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小史莱姆 (F3) × 大史莱姆 (Big) × 星空猫娘 (D1) · 19 套动作 + 36 彩蛋检视台</title>
+  <style>
+    :root {
+      --bg: #0f111a;
+      --card: #171a26;
+      --border: rgba(168, 139, 245, 0.22);
+      --fg: #eef2ff;
+      --muted: #94a3b8;
+      --accent: #a88bf5;
+    }
+    body.light {
+      --bg: #f4f7fb;
+      --card: #ffffff;
+      --border: rgba(124, 108, 224, 0.2);
+      --fg: #1e1b4b;
+      --muted: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+    }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    .top {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 18px; }
+    .sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; }
+    button {
+      padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--card); color: var(--fg); cursor: pointer; font-size: 12px;
+    }
+    button:hover { border-color: var(--accent); }
+    .grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 14px;
+      padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .card-top {
+      width: 100%; display: flex; justify-content: space-between; align-items: center;
+      font-size: 11px; color: var(--muted);
+    }
+    .badge {
+      padding: 2px 7px; border-radius: 999px; font-family: ui-monospace, monospace;
+      background: rgba(168, 139, 245, 0.16); color: var(--accent); font-weight: 600;
+    }
+    canvas {
+      image-rendering: auto;
+      border-radius: 10px;
+      background: radial-gradient(circle at 50% 78%, rgba(168, 139, 245, 0.14), transparent 70%);
+    }
+    .title { font-size: 13px; font-weight: 600; text-align: center; }
+    .meta { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1>✦ F3 小史莱姆 × Big 大史莱姆 × D1 梦幻星空猫娘 · 19 套动作 + 36 款彩蛋实时动画墙</h1>
+        <div class="sub">100% 离线高清 128×128 WebP 精灵图集 · 19 套动作模组 (116 帧 · 含 M19 叠叠乐) + 36 款彩蛋形象（贴头皇冠 · 持久化子代理 · 4 款配色）</div>
+      </div>
+      <div class="controls">
+        <button id="toggle-theme">切换深/浅背景</button>
+        <button id="toggle-pause">暂停 / 播放</button>
+        <label>速度 <input id="speed" type="range" min="0.25" max="2" step="0.25" value="1" /></label>
+      </div>
+    </div>
+    <div id="grid" class="grid"></div>
+    <h2 id="egg-hdr" style="margin: 24px 0 12px; font-size: 15px; display: none;">✦ 36 款史莱姆彩蛋形象（E01–E36）</h2>
+    <div id="egg-grid" class="grid"></div>
+  </div>
+
+  <script type="module">
+    import { PET_ATLAS_META, PET_ATLAS_DATA_URI } from '/ui/pet-atlas.js';
+    let eggsMod = null;
+    try { eggsMod = await import('/ui/pet-eggs-atlas.js'); } catch {}
+
+    const grid = document.getElementById('grid');
+    let paused = false;
+    let speedMul = 1;
+
+    document.getElementById('toggle-theme').addEventListener('click', () => {
+      document.body.classList.toggle('light');
+    });
+    document.getElementById('toggle-pause').addEventListener('click', (e) => {
+      paused = !paused;
+      e.target.textContent = paused ? '继续播放' : '暂停 / 播放';
+    });
+    document.getElementById('speed').addEventListener('input', (e) => {
+      speedMul = Number(e.target.value) || 1;
+    });
+
+    const img = new Image();
+    img.src = PET_ATLAS_DATA_URI;
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = reject;
+    });
+
+    const CELL = PET_ATLAS_META.cellSize;
+    const runners = [];
+
+    for (const mod of PET_ATLAS_META.modules) {
+      const card = document.createElement('div');
+      card.className = 'card';
+
+      const top = document.createElement('div');
+      top.className = 'card-top';
+      const idEl = document.createElement('span');
+      idEl.className = 'badge';
+      idEl.textContent = mod.id;
+      const formEl = document.createElement('span');
+      formEl.textContent = mod.form === 'big_slime' ? '大史莱姆' : mod.form === 'slime' ? 'F3 史莱姆' : mod.form === 'catgirl' ? 'D1 猫娘' : mod.form === 'both' ? 'C1 双形态' : '昼夜摆件';
+      top.append(idEl, formEl);
+
+      const cv = document.createElement('canvas');
+      cv.width = 128;
+      cv.height = 128;
+      const ctx = cv.getContext('2d');
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      const title = document.createElement('div');
+      title.className = 'title';
+      title.textContent = mod.name;
+
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = `${mod.frames.length} 帧 · ${mod.fps} fps`;
+
+      card.append(top, cv, title, meta);
+      grid.appendChild(card);
+
+      runners.push({ mod, ctx, idx: 0, acc: 0, meta });
+    }
+
+    if (eggsMod && eggsMod.PET_EGGS_META && eggsMod.PET_EGGS_DATA_URI) {
+      const eHdr = document.getElementById('egg-hdr');
+      const eGrid = document.getElementById('egg-grid');
+      if (eHdr) eHdr.style.display = 'block';
+      const eImg = new Image();
+      eImg.src = eggsMod.PET_EGGS_DATA_URI;
+      await new Promise((resolve, reject) => { eImg.onload = resolve; eImg.onerror = reject; });
+      const ECELL = eggsMod.PET_EGGS_META.cellSize || 128;
+      for (const egg of eggsMod.PET_EGGS_META.eggs || []) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        const top = document.createElement('div');
+        top.className = 'card-top';
+        const idEl = document.createElement('span');
+        idEl.className = 'badge';
+        idEl.textContent = egg.id;
+        const catEl = document.createElement('span');
+        catEl.textContent = egg.category || 'egg';
+        top.append(idEl, catEl);
+        const cv = document.createElement('canvas');
+        cv.width = 128;
+        cv.height = 128;
+        const ctx = cv.getContext('2d');
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        const [sx, sy] = egg.frame || [0, 0];
+        ctx.drawImage(eImg, sx, sy, ECELL, ECELL, 0, 0, 128, 128);
+        const title = document.createElement('div');
+        title.className = 'title';
+        title.textContent = egg.name;
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.textContent = `${egg.anim || 'cozy'} · 128px HD`;
+        card.append(top, cv, title, meta);
+        eGrid.appendChild(card);
+      }
+    }
+
+    let last = performance.now();
+    function tick(now) {
+      const dt = Math.min(100, now - last);
+      last = now;
+      for (const r of runners) {
+        const dur = 1000 / Math.max(0.5, (r.mod.fps || 4) * speedMul);
+        if (!paused) {
+          r.acc += dt;
+          if (r.acc >= dur) {
+            r.acc %= dur;
+            r.idx = (r.idx + 1) % r.mod.frames.length;
+          }
+        }
+        const [sx, sy] = r.mod.frames[r.idx];
+        r.ctx.clearRect(0, 0, 128, 128);
+        r.ctx.drawImage(img, sx, sy, CELL, CELL, 0, 0, 128, 128);
+        r.meta.textContent = `帧 ${r.idx + 1}/${r.mod.frames.length} · ${r.mod.fps} fps`;
+      }
+      requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
