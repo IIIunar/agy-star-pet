@@ -39,7 +39,7 @@ return function createRuntime({
   let lastDomModelKey = '';
   let domModelSignal = null; // { modelName, theme, isMaxTier, changedAtMs }
   let lastSidecarModelName = '';
-  let lastReportedConvId = '';
+  let lastReportedConvId = null;
   let lastSidecarSnapshot = null;
 
   // ── 1. Reusable DOM & React Bridge Helpers ───────────────────────────────
@@ -244,15 +244,22 @@ return function createRuntime({
 
   function readDomConversationId() {
     try {
-      const href = String(window?.location?.pathname || window?.location?.href || '');
-      const uuidMatch = href.match(/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i);
-      if (uuidMatch) return uuidMatch[1];
-      const pathMatch = href.match(/\/c\/([a-zA-Z0-9._-]{6,64})/);
-      if (pathMatch) return pathMatch[1];
+      let pathname = '';
+      if (typeof window?.location?.pathname === 'string' && window.location.pathname) {
+        pathname = window.location.pathname;
+      } else if (typeof window?.location?.href === 'string' && window.location.href) {
+        try {
+          pathname = new URL(window.location.href).pathname || '';
+        } catch {
+          pathname = window.location.href.split(/[?#]/)[0] || '';
+        }
+      }
+      const pathMatch = pathname.match(/\/c\/([a-zA-Z0-9._-]{6,128})/);
+      if (pathMatch && pathMatch[1] && !pathMatch[1].includes('..')) return pathMatch[1];
       if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
         const node = document.querySelector('[data-conversation-id]');
         const attrVal = node && typeof node.getAttribute === 'function' ? node.getAttribute('data-conversation-id') : '';
-        if (attrVal && /^[a-zA-Z0-9._-]{6,128}$/.test(attrVal)) return attrVal;
+        if (attrVal && /^[a-zA-Z0-9._-]{6,128}$/.test(attrVal) && !attrVal.includes('..')) return attrVal;
       }
     } catch {}
     return '';
@@ -260,7 +267,7 @@ return function createRuntime({
 
   function pollDomHostSignals() {
     const convId = readDomConversationId();
-    if (convId && convId !== lastReportedConvId) {
+    if (convId !== lastReportedConvId) {
       lastReportedConvId = convId;
       void sendToSidecar('set-active-conversation', { conversationId: convId });
     }
@@ -370,6 +377,7 @@ return function createRuntime({
       clearInterval(domSignalTimer);
       domSignalTimer = null;
     }
+    lastReportedConvId = null;
     if (petEngine) {
       petEngine.unmount();
     }

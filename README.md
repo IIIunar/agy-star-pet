@@ -17,8 +17,9 @@
   - 专为无缝叠叠乐绘制的 8 帧模块化 `M19` 姿态（底座缓冲 `base` / 夹心块 `mid` / 顶层抱头 `top` / 大压小压扁 `crushed`），基于像素级 `stackMetrics` 实现 0px 缝隙对齐；
   - 支持任意大小史莱姆**双向拖拽或空中抛投接住叠叠乐**（小叠大无限叠高、大压小爆像素汗滴、阻尼谐振回弹与惯性晃动）。
 - **19 套核心动作（116 帧）+ 36 款史莱姆彩蛋（E01–E36）**：
-  - 全部采用 `128×128` 高清无损 WebP 离线图集，自带深/浅背景自适应轮廓对比度；
-  - 空中连续抛掷支持 **`2x COMBO` / `3x SUPER!` / `5x FEVER! ✦`** 经典连击数字与纯像素星爆（零几何圆环 `ctx.arc`），并配备贴身圆角碰撞盒（不挡聊天消息与输入框点击）。
+  - 全部采用 **`256×256` Retina 4× 超采高清 WebP 离线图集**（支持 2×/3× HiDPI 显示器超采锐利渲染）与 **60fps 跨模组零暗闪融合 + 临界阻尼弹性平滑**，自带深/浅背景自适应轮廓对比度；
+  - 严格按窗口独立隔离对话与子代理状态（多开窗口/新开对话零串台、零误触发分裂或回收），支持居中新对话卡片精准吸附与贴身圆角碰撞盒；
+  - 空中连续抛掷支持 **`2x COMBO` / `3x SUPER!` / `5x FEVER! ✦`** 经典连击数字与纯像素星爆（零几何圆环 `ctx.arc`）；右键菜单默认仅保留精简日常交互项（开发测试面板默认关闭）。
 
 ---
 
@@ -36,9 +37,9 @@ npm run launcher
 
 之后直接从 `~/Applications/Antigravity DevKit.app` 启动 Antigravity（会自动附带 `--remote-debugging-port=0`），原生 Sidecar 会自动拉起并把星空大史莱姆挂载到聊天输入框正上方。
 
-### 2. 离线审阅台（无需打开 AGY 也可先体验全部动作与彩蛋）
+### 2. 本地离线审阅台（可选）
 
-直接用浏览器打开 [`preview/standalone.html`](./preview/standalone.html)（或运行 `npm run build:preview` 重新打包），即可在独立舞台体验全部 19 套动作、36 款彩蛋、无限叠叠乐、大压小、双向吞并与最高档位超频效果。
+如需在独立浏览器窗口预览全部 19 套动作与 36 款彩蛋，可本地运行 `npm run build:preview` 生成 `preview/standalone.html` 后直接打开（生成的测试页默认已在 `.gitignore` 中排除，不上传仓库）。
 
 ### 3. 开发调试与一键卸载
 
@@ -72,13 +73,12 @@ agy-star-pet/
 │   └── daemon.mjs                # 常驻守护进程（DOM 存活自愈、文件热重载、状态推送）
 ├── ui/
 │   ├── pet-engine.js             # 60fps 桌宠物理、叠叠乐、彩蛋与子代理生命周期引擎
-│   ├── pet-atlas.js              # 116 帧 128×128 高清核心动作图集（M01–M19 + PROPS）
-│   ├── pet-eggs-atlas.js         # 36 款 128×128 高清史莱姆彩蛋图集（E01–E36）
+│   ├── pet-atlas.js              # 116 帧 256×256 Retina 高清核心动作图集（M01–M19 + PROPS）
+│   ├── pet-eggs-atlas.js         # 36 款 256×256 Retina 高清史莱姆彩蛋图集（E01–E36）
 │   ├── runtime.js                # 幂等前端运行时（零 innerHTML / 零 eval）
 │   └── theme.css / custom.css    # 命名空间隔离样式
 ├── tools/                        # CLI、DOM 探针、离线审阅台打包器、macOS 无损启动器
-├── preview/                      # 离线单文件审阅台
-└── test/kit.test.mjs             # 16 项自动化单元测试
+└── test/kit.test.mjs             # 24 项自动化单元测试
 ```
 
 **内置安全红线**：

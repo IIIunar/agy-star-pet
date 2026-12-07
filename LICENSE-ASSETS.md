@@ -6,9 +6,8 @@ Copyright (c) 2026 LLLunar (IIIunar)
 
 While all source code, tooling, Sidecar runtime, and tests in this repository are licensed under the **MIT License** (see [`LICENSE`](./LICENSE)), the custom Starry Slime-Cat pixel-art sprite sheets and atlases below are licensed under **Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**:
 
-- `ui/pet-atlas.js` (116-frame 128×128 HD sprite atlas: `M01`–`M19` & `PROPS`)
-- `ui/pet-eggs-atlas.js` (36-frame 128×128 HD Slime Easter-Egg atlas: `E01`–`E36`)
-- The embedded lossless WebP sprite payloads generated into `preview/standalone.html`
+- `ui/pet-atlas.js` (116-frame 256×256 Retina HD sprite atlas: `M01`–`M19` & `PROPS`)
+- `ui/pet-eggs-atlas.js` (36-frame 256×256 Retina HD Slime Easter-Egg atlas: `E01`–`E36`)
 
 ## Summary of Terms
 

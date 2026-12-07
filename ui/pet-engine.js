@@ -1,5 +1,5 @@
-// Clean-room Starry Slime-Cat (F3 / Big F3) & Dreamy Catgirl (D1) Desktop Pet Engine (v15 — Prism Star-Crown Upgrade, Breathing Cosmic Aura, +18% Speed Boost & Translucent Speed Afterimages, Pure-Effect UI, Bidirectional Converge Eat Recall, Live AGY Host Sync)
-// Zero innerHTML, zero eval, zero external URLs — runs purely on offline 116-frame + 36-egg 128x128 HD WebP atlases.
+// Clean-room Starry Slime-Cat (F3 / Big F3) & Dreamy Catgirl (D1) Desktop Pet Engine (v16 — 256px Retina HD Ready, 60fps Cross-Module Blending & Transform Smoother, 5-Beat Eat Recall, Per-Window Isolation, Clean Production Menu)
+// Zero innerHTML, zero eval, zero external URLs — runs purely on offline 116-frame + 36-egg HD WebP atlases.
 // Must return `({ meta, atlasMeta, atlasDataUri, eggsAtlas, agySignals, config, helpers }) => ({ mount, update, unmount, ... })`.
 
 return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = null, agySignals = null, config, helpers }) {
@@ -25,10 +25,10 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
   }
 
   const DEFAULT_STACK_METRICS = {
-    base: { topY: 0.4375, bottomY: 0.9727, bodyWidth: 0.5781, centerX: 0.4648, frames: [0, 1] },
-    mid: { topY: 0.4922, bottomY: 0.9688, bodyWidth: 0.6289, centerX: 0.4668, frames: [2, 3] },
-    top: { topY: 0.4609, bottomY: 0.9688, bodyWidth: 0.6367, centerX: 0.4707, frames: [4, 5] },
-    crushed: { topY: 0.5312, bottomY: 0.9727, bodyWidth: 0.6875, centerX: 0.4219, frames: [6, 7] },
+    base: { topY: 0.4355, bottomY: 0.9688, bodyWidth: 0.5879, centerX: 0.4736, frames: [0, 1] },
+    mid: { topY: 0.4922, bottomY: 0.9688, bodyWidth: 0.6367, centerX: 0.4746, frames: [2, 3] },
+    top: { topY: 0.4648, bottomY: 0.9727, bodyWidth: 0.6367, centerX: 0.4707, frames: [4, 5] },
+    crushed: { topY: 0.5273, bottomY: 0.9688, bodyWidth: 0.6895, centerX: 0.4229, frames: [6, 7] },
   };
   const STACK_METRICS = {
     base: { ...DEFAULT_STACK_METRICS.base, ...(atlasMeta.stackMetrics?.base || {}) },
@@ -58,10 +58,10 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     slime_drag: [[-0.004, 0.219], [0.012, 0.273], [-0.012, 0.281], [-0.004, 0.258]],
     slime_bounce: [[-0.004, 0.172], [0.020, 0.453], [0.012, 0.500], [0.027, 0.578], [-0.023, 0.352], [-0.031, 0.484]],
     slime_stack: [
-      [-0.035, 0.438], [-0.035, 0.438],
-      [-0.035, 0.492], [-0.031, 0.492],
-      [-0.031, 0.461], [-0.027, 0.461],
-      [-0.078, 0.531], [-0.078, 0.531],
+      [-0.027, 0.438], [-0.025, 0.434],
+      [-0.025, 0.492], [-0.025, 0.492],
+      [-0.029, 0.465], [-0.029, 0.465],
+      [-0.078, 0.527], [-0.076, 0.527],
     ],
   };
 
@@ -74,15 +74,22 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
   }
 
   const CROSSFADE_MS_BY_MODULE = {
-    slime_idle: 55,
-    d1_idle: 55,
-    slime_melt: 55,
-    c2_moon: 55,
-    c3_box: 55,
-    c4_sleep: 55,
-    slime_hop: 24,
-    d1_walk: 24,
+    slime_idle: 140,
+    d1_idle: 80,
+    slime_hop: 68,
+    slime_pet: 90,
+    slime_stack: 110,
+    slime_melt: 75,
+    slime_drag: 60,
+    slime_bounce: 58,
+    slime_shock: 58,
+    big_slime_split: 72,
+    c2_moon: 75,
+    c3_box: 75,
+    c4_sleep: 75,
+    d1_walk: 48,
   };
+  const CROSS_MODULE_BLEND_MS = 75;
 
   const DIRECTIONAL_MODULES = new Set([
     'slime_hop',
@@ -111,7 +118,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
   // Verified clean 100%-forward M02 hop sequence (skips f11 backward-head-turn eyeOff=-0.7 AND redundant f7):
   // monotonic crouch (f0->f1->f2) -> rise (f3->f4->f5) -> descent (f6->f8) -> cushion/rebound (f9->f10) -> f0.
   const SLIME_HOP_FORWARD_SEQ = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10];
-  const SLIME_HOP_FPS = 12.5;
+  const SLIME_HOP_FPS = 15;
 
   const DUO_INTERACTIONS = [
     { kind: 'head_stack', name: '叠叠乐骑头', icon: '👑' },
@@ -500,16 +507,16 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       }
 
       case 'slime_pet': {
-        // v6 zero-flicker soothing headpat purr (6.2 fps, crossfadeMs=0, rotate=0, ±1.8% squish):
-        // Locked to cohesive ^ w ^ frames [0, 1, 2, 1, 0, 3, 6, 3] (eyeY 30.8-34.3px, zero face jump / eye flip).
+        // v16 silky 8.5fps headpat purr + 90ms zero-dip morph on cohesive ^ w ^ sequence + 60fps purr squish wave:
+        // Locked to cohesive ^ w ^ frames [0, 1, 2, 1, 0, 3, 6, 3] (zero face jump / eye flip).
         const petSeq = [0, 1, 2, 1, 0, 3, 6, 3];
-        const fps = 6.2;
+        const fps = 8.5;
         const idx = Math.floor(t * fps) % petSeq.length;
         frameIdx = petSeq[idx];
         const env = isPreview ? 1 : smoothstep01(Math.min(1, t / 0.16));
-        const wave = Math.sin(t * 4.0);
-        scaleX = 1 + 0.018 * wave * env;
-        scaleY = 1 - 0.018 * wave * env;
+        const wave = Math.sin(t * 4.4);
+        scaleX = 1 + 0.020 * wave * env;
+        scaleY = 1 - 0.020 * wave * env;
         rotate = 0;
         emitParticle = 'heart';
         emitIntervalMs = 520;
@@ -716,20 +723,17 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           scaleY = 1 - 0.012 * Math.sin(shiverT * 20);
         } else if (localT < 1.46) {
           frameIdx = 5; // progressive half-deflate
-          crossfadeMs = 35;
           const u = (localT - 1.32) / 0.14;
           scaleX = 1 + 0.015 * (1 - u);
           scaleY = 1 - 0.015 * (1 - u);
         } else if (localT < 1.98) {
           frameIdx = 6; // smooth droopy-eared apologetic hold
-          crossfadeMs = 35;
           const u = (localT - 1.46) / 0.52;
           const sigh = Math.sin(u * Math.PI) * 0.012;
           scaleX = 1 + sigh;
           scaleY = 1 - sigh;
         } else {
           frameIdx = 7; // calm recovery bridging cleanly to M01 at exact (1, 1, 0)
-          crossfadeMs = 35;
           const u = (localT - 1.98) / 0.47;
           const env = Math.max(0, 1 - u);
           const damp = Math.exp(-u * 5.0) * Math.sin(u * 8) * env;
@@ -1308,6 +1312,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     enabled: true,
     initialForm: 'big_slime',
     enableCatgirl: false,
+    enableTestMenu: false,
     displaySize: 84,
     slimeScale: 0.80,
     bigSlimeScale: 1.32,
@@ -1320,6 +1325,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     ...(config?.pet || {}),
   };
   cfg.enableCatgirl = Boolean(cfg.enableCatgirl);
+  cfg.enableTestMenu = Boolean(cfg.enableTestMenu);
   cfg.slimeTheme = normalizeSlimeTheme(cfg.slimeTheme);
 
   function getFormDisplaySize(form) {
@@ -1384,6 +1390,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
   let lastValidAnchorTs = 0;
   let lastStageBox = { left: NaN, top: NaN, width: NaN };
   let lastKnownLightBg = null;
+  let anchorResizeObs = null;
+  let observedAnchorEl = null;
+  let lastAnchorHref = '';
+  let lastStageSyncTs = 0;
+  let lastStageWidth = 0;
 
   const requestedForm =
     cfg.initialForm === 'catgirl' || cfg.initialForm === 'big_slime' || cfg.initialForm === 'slime'
@@ -1408,6 +1419,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     starRingAlpha: 0,
     hostTrackedSubagents: new Map(),
     hostSubagentHydrated: false,
+    hostConversationId: null,
     // 2D physics relative to stage bottom
     x: 180,
     y: 0,
@@ -1488,11 +1500,61 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     particles: [],
     lastParticleEmitMs: 0,
     smoothRot: 0,
+    smoothScaleX: 1,
+    smoothScaleY: 1,
+    smoothOffX: 0,
+    smoothOffY: 0,
+    smoothInit: false,
     lastRenderModKey: '',
     lastRenderFrameIdx: 0,
+    lastRenderFlip: false,
+    prevRenderModKey: '',
     prevRenderFrameIdx: 0,
+    prevRenderFlip: false,
     fadeStartMs: -1,
+    fadeDurMs: 0,
+    crossFadeActive: false,
   };
+
+  // Hot-reload state carry: preserve pet position/form/theme seamlessly across daemon hot-reloads (< 5s window).
+  try {
+    const carry = typeof window !== 'undefined' ? window.__agyUiKitCarry : null;
+    if (carry && typeof carry === 'object') {
+      try {
+        delete window.__agyUiKitCarry;
+      } catch {
+        window.__agyUiKitCarry = undefined;
+      }
+      const age = Date.now() - Number(carry.ts || 0);
+      if (Number.isFinite(age) && age >= -1000 && age <= 5000) {
+        if (Number.isFinite(carry.x)) {
+          state.x = carry.x;
+          state.lastRenderedX = carry.x;
+        }
+        if (carry.facing === 1 || carry.facing === -1) {
+          state.facing = carry.facing;
+        }
+        if (
+          carry.form === 'big_slime' ||
+          carry.form === 'slime' ||
+          (carry.form === 'catgirl' && cfg.enableCatgirl)
+        ) {
+          state.form = carry.form;
+          state.moduleKey = carry.form === 'catgirl' ? 'd1_idle' : 'slime_idle';
+          state.renderSize = getFormDisplaySize(carry.form);
+        }
+        if (typeof carry.slimeTheme === 'string' && carry.slimeTheme) {
+          cfg.slimeTheme = normalizeSlimeTheme(carry.slimeTheme);
+        }
+        if (carry.colorOverrideMode === 'model' || carry.colorOverrideMode === 'starlight') {
+          state.colorOverrideMode = carry.colorOverrideMode;
+        }
+        if (typeof carry.maxTierHalo === 'boolean') {
+          state.maxTierHalo = carry.maxTierHalo;
+        }
+      }
+    }
+  } catch {}
 
   function resolveModule(idOrKey) {
     if (!idOrKey) return MODULE_BY_KEY.get('slime_idle');
@@ -2195,6 +2257,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       hostManaged: Boolean(sub.hostManaged),
       eatTargeted: Boolean(sub.eatTargeted),
       eatAlpha: Number((sub.eatAlpha ?? 1).toFixed(2)),
+      eatScaleX: Number((sub.eatScaleX ?? 1).toFixed(3)),
+      eatScaleY: Number((sub.eatScaleY ?? 1).toFixed(3)),
+      smoothScaleX: Number((sub.smoothScaleX ?? 1).toFixed(3)),
+      smoothScaleY: Number((sub.smoothScaleY ?? 1).toFixed(3)),
+      crossFadeActive: Boolean(sub.crossFadeActive),
       moduleKey: sub.moduleKey,
       stackId: sub.stackId || null,
       stackRole: sub.stackRole || sub.eatStackRole || null,
@@ -2739,6 +2806,20 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       particles: [],
       lastParticleEmitMs: now,
       smoothRot: 0,
+      smoothScaleX: 1,
+      smoothScaleY: 1,
+      smoothOffX: 0,
+      smoothOffY: 0,
+      smoothInit: false,
+      lastRenderModKey: '',
+      lastRenderFrameIdx: 0,
+      lastRenderFlip: false,
+      prevRenderModKey: '',
+      prevRenderFrameIdx: 0,
+      prevRenderFlip: false,
+      fadeStartMs: -1,
+      fadeDurMs: 0,
+      crossFadeActive: false,
     };
 
     state.subagents.push(sub);
@@ -4932,11 +5013,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     state.vy = 0;
     state.airPhase = 'none';
     state.eatStackRole = 'top';
-    state.landSquish = 0.85;
+    state.landSquish = 0;
     state.duoOffsetX = 0;
     state.duoOffsetY = 0;
-    state.duoScaleX = 1;
-    state.duoScaleY = 1;
+    state.duoScaleX = 1.16;
+    state.duoScaleY = 0.85;
     state.duoCrownAlpha = 1;
     if (petCanvas) petCanvas.style.zIndex = '12';
     play('slime_stack', { manual: false, startMs: now });
@@ -4948,9 +5029,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     target.airPhase = 'none';
     target.duoOffsetX = 0;
     target.duoOffsetY = 0;
+    target.duoScaleX = 1;
+    target.duoScaleY = 1;
     target.eatStackRole = 'crushed';
-    target.eatScaleX = 1;
-    target.eatScaleY = 1;
+    target.eatScaleX = 1.18;
+    target.eatScaleY = 0.82;
     target.eatAlpha = 1;
     target.facing = state.facing;
     target.moduleKey = 'slime_stack';
@@ -4959,7 +5042,36 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     if (target.badgeEl) target.badgeEl.style.display = 'none';
 
     spawnParticles('sweat', target.x, STAGE_HEIGHT - 8, 8, 36);
-    spawnParticles('star', target.x, STAGE_HEIGHT + seatY - 10, 5, 38);
+    spawnParticles('star', target.x, STAGE_HEIGHT + seatY - 10, 6, 38);
+  }
+
+  function enterEatWindup(er, target, now) {
+    const dir = target.x >= state.x ? 1 : -1;
+    state.facing = dir;
+    target.facing = -dir;
+    er.phase = 'windup';
+    er.phaseStartMs = now;
+    er.currentId = target.id;
+    er.windupStartBigOffY = state.duoOffsetY || 0;
+    er.windupStartSubOffY = target.duoOffsetY || 0;
+    state.y = 0;
+    state.vx = 0;
+    state.vy = 0;
+    state.airPhase = 'none';
+    state.eatStackRole = null;
+    state.duoOffsetX = 0;
+    state.duoScaleX = 1;
+    state.duoScaleY = 1;
+    state.duoCrownAlpha = 1;
+    if (state.moduleKey !== 'slime_idle') {
+      play('slime_idle', { manual: false, startMs: now });
+    }
+    target.y = 0;
+    target.vx = 0;
+    target.vy = 0;
+    target.duoOffsetX = 0;
+    target.moduleKey = 'slime_idle';
+    target.moduleStartMs = now;
   }
 
   function enterEatPounce(er, target, now) {
@@ -4968,9 +5080,9 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     target.facing = -dir;
     target.duoOffsetX = 0;
     target.duoOffsetY = 0;
+    target.duoScaleX = 1;
+    target.duoScaleY = 1;
     target.y = 0;
-    target.moduleKey = 'slime_shock';
-    target.moduleStartMs = now;
     const { seatY, alignedBigX } = computeBigOnMiniSeat(target, dir);
     er.phase = 'pounce';
     er.phaseStartMs = now;
@@ -4979,6 +5091,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     er.pounceStartY = state.y;
     er.targetX = alignedBigX;
     er.seatY = seatY;
+    er.pounceShocked = false;
     state.eatStackRole = null;
     state.duoOffsetX = 0;
     state.duoOffsetY = 0;
@@ -4986,12 +5099,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     state.duoScaleY = 1;
     state.duoCrownAlpha = 1;
     if (petCanvas) petCanvas.style.zIndex = '12';
-    const pounceDur = state.maxTierHalo ? 0.28 : 0.32;
+    const pounceDur = state.maxTierHalo ? 0.29 : 0.34;
     state.vx = (alignedBigX - state.x) / pounceDur;
-    state.vy = -340;
+    state.vy = -310;
     play('slime_bounce', { manual: false, airPhase: 'flying', throwDir: 'up', startMs: now });
     spawnParticles('star', state.x, STAGE_HEIGHT - 10, 5, 28);
-    spawnSubagentParticles(target, 'star', 3, 20);
   }
 
   function beginNextEatTarget(er, now) {
@@ -5011,8 +5123,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     state.duoScaleY = 1;
     state.duoCrownAlpha = 1;
 
-    if (Math.abs(tx - state.x) <= 46 && !target.eatScatter) {
-      enterEatPounce(er, target, now);
+    if (Math.abs(tx - state.x) <= 68 && !target.eatScatter) {
+      enterEatWindup(er, target, now);
       return;
     }
 
@@ -5227,7 +5339,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
     const phaseSec = Math.max(0, (now - er.phaseStartMs) / 1000);
 
-    // Phase 1: converge (双向奔赴! Big Slime & mini-slime both hop eagerly toward each other!)
+    // Phase 1: converge (双向奔赴! Big Slime & mini-slime both hop eagerly toward each other, stopping cleanly at ~68px gap!)
     if (er.phase === 'converge') {
       const target = getEntity(er.currentId);
       if (!target || target === state) {
@@ -5241,8 +5353,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         play('slime_hop', { manual: false, startMs: now });
       }
 
-      // Big Slime stride-synced brisk hop (~115 px/s) toward target
-      const bigCycleDur = SLIME_HOP_FORWARD_SEQ.length / SLIME_HOP_FPS; // 0.80s
+      // Big Slime stride-synced brisk hop (~120 * maxSpeedMul px/s) toward target
+      const bigCycleDur = SLIME_HOP_FORWARD_SEQ.length / SLIME_HOP_FPS;
       const bigPhase = (phaseSec % bigCycleDur) / bigCycleDur;
       let bigVelMul = 0.28;
       let bigLift = 0;
@@ -5254,17 +5366,18 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       const padBig = getStagePad('big_slime');
       const maxSpeedMul = state.maxTierHalo ? 1.18 : 1;
       const distBeforeBig = Math.abs(tx - state.x);
-      const bigStep = Math.min(Math.max(0, distBeforeBig - 22), 115 * maxSpeedMul * bigVelMul * dt);
+      const bigStep = Math.min(Math.max(0, distBeforeBig - 64), 120 * maxSpeedMul * bigVelMul * dt);
       state.x = Math.min(Math.max(state.x + dirBig * bigStep, padBig), Math.max(padBig, stageWidth - padBig));
       state.y = 0;
-      state.duoOffsetY = -bigLift * 12;
+      const liftEaseBig = Math.min(1, Math.max(0, (Math.abs(tx - state.x) - 64) / 36));
+      state.duoOffsetY = -bigLift * 11 * liftEaseBig;
 
-      if (bigLift > 0.65 && now - er.lastSparkMs > 380) {
+      if (bigLift * liftEaseBig > 0.55 && now - er.lastSparkMs > 380) {
         er.lastSparkMs = now;
         spawnParticles('star', state.x, STAGE_HEIGHT - 8, 2, 22);
       }
 
-      // Target mini-slime faces Big Slime & eagerly sprints/hops toward Big Slime (~150 px/s)
+      // Target mini-slime faces Big Slime & eagerly sprints/hops toward Big Slime (~155 px/s)
       if (!target.eatScatter) {
         const dirSub = state.x >= target.x ? 1 : -1;
         target.facing = dirSub;
@@ -5282,36 +5395,59 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           subLift = Math.sin(airU * Math.PI);
         }
         const remain = Math.abs(state.x - target.x);
-        const subStep = Math.min(Math.max(0, remain - 22), 150 * subVelMul * dt);
+        const subStep = Math.min(Math.max(0, remain - 64), 155 * subVelMul * dt);
         target.x = Math.min(Math.max(target.x + dirSub * subStep, 24), Math.max(24, stageWidth - 24));
         target.y = 0;
         target.duoOffsetX = 0;
-        target.duoOffsetY = -subLift * 10;
-        if (subLift > 0.68 && now - (er.lastSubSparkMs || 0) > 340) {
+        const liftEaseSub = Math.min(1, Math.max(0, (Math.abs(state.x - target.x) - 64) / 36));
+        target.duoOffsetY = -subLift * 9 * liftEaseSub;
+        if (subLift * liftEaseSub > 0.58 && now - (er.lastSubSparkMs || 0) > 340) {
           er.lastSubSparkMs = now;
           spawnSubagentParticles(target, 'star', 1, 18);
         }
       }
 
-      if (!target.eatScatter && (Math.abs(target.x - state.x) <= 46 || phaseSec >= 3.2)) {
-        state.duoOffsetY = 0;
-        target.duoOffsetX = 0;
-        target.duoOffsetY = 0;
+      if (!target.eatScatter && (Math.abs(target.x - state.x) <= 68 || phaseSec >= 3.2)) {
+        enterEatWindup(er, target, now);
+      }
+      return;
+    }
+
+    // Phase 2: windup (0.14s: mini bounce-stop facing Big Slime + Big Slime elastic crouch-squish 1.18 / 0.82!)
+    if (er.phase === 'windup') {
+      const target = getEntity(er.currentId);
+      if (!target || target === state) {
+        beginNextEatTarget(er, now);
+        return;
+      }
+      const w = Math.min(1, phaseSec / 0.14);
+      const crouch = smoothstep01(w);
+      const offEase = 1 - smoothstep01(Math.min(1, w * 2.2));
+      state.y = 0;
+      state.duoOffsetY = (er.windupStartBigOffY || 0) * offEase;
+      state.duoScaleX = 1 + 0.18 * crouch;
+      state.duoScaleY = 1 - 0.18 * crouch;
+      const stopBounce = Math.sin(w * Math.PI) * Math.exp(-w * 2.0);
+      target.y = 0;
+      target.duoOffsetY = (er.windupStartSubOffY || 0) * offEase;
+      target.duoScaleX = 1 + 0.08 * stopBounce;
+      target.duoScaleY = 1 - 0.08 * stopBounce;
+      if (w >= 1) {
         enterEatPounce(er, target, now);
       }
       return;
     }
 
-    // Phase 2: pounce (跃起扑压! 0.32s normal / 0.28s max-tier nimble boost)
+    // Phase 3: pounce (跃起扑压! 0.34s normal / 0.29s max-tier nimble boost; natural arcH=44 across ~68px; mini startled M07 in final 45%!)
     if (er.phase === 'pounce') {
       const target = getEntity(er.currentId);
       if (!target || target === state) {
         beginNextEatTarget(er, now);
         return;
       }
-      const dur = state.maxTierHalo ? 0.28 : 0.32;
+      const dur = state.maxTierHalo ? 0.29 : 0.34;
       const u = Math.min(1, phaseSec / dur);
-      const arcH = 52;
+      const arcH = 44;
       const { seatY, alignedBigX } = computeBigOnMiniSeat(target, state.facing);
       er.targetX = alignedBigX;
       er.seatY = seatY;
@@ -5319,9 +5455,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       state.y = er.pounceStartY * (1 - u) + seatY * u - Math.sin(u * Math.PI) * arcH;
       state.vy = ((seatY - er.pounceStartY) - arcH * Math.PI * Math.cos(u * Math.PI)) / dur;
       if (petCanvas) petCanvas.style.zIndex = '12';
-      if (target.moduleKey !== 'slime_shock') {
+      if (u >= 0.55 && !er.pounceShocked) {
+        er.pounceShocked = true;
         target.moduleKey = 'slime_shock';
         target.moduleStartMs = now;
+        spawnSubagentParticles(target, 'star', 3, 20);
       }
       if (u >= 1) {
         enterEatCrushEat(er, target, now);
@@ -5329,7 +5467,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       return;
     }
 
-    // Phase 3: crush_eat (大压小吃掉! 0.62s: 0..0.26s Big-on-Mini crush + 0.26..0.62s yummy squish gulp)
+    // Phase 4: crush_eat (大压小吃掉! 0.68s: Beat 1 0..0.30s harmonic mochi bounce + Beat 2 0.30..0.68s wide belly-melt absorb)
     if (er.phase === 'crush_eat') {
       const target = getEntity(er.currentId);
       if (!target || target === state) {
@@ -5338,30 +5476,37 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       }
       if (petCanvas) petCanvas.style.zIndex = '12';
       state.x = er.targetX;
-      if (phaseSec < 0.26) {
-        state.y = er.seatY;
+      if (phaseSec < 0.30) {
+        const bU = phaseSec / 0.30;
+        const damp = Math.exp(-bU * 4.4);
+        const osc = Math.cos(bU * Math.PI * 2.6);
+        const pulse = damp * osc;
+        state.y = er.seatY + Math.max(0, -osc) * damp * 3.5;
         state.eatStackRole = 'top';
+        state.duoScaleX = 1 + 0.16 * pulse;
+        state.duoScaleY = 1 - 0.15 * pulse;
         target.eatStackRole = 'crushed';
-        target.eatScaleX = 1;
-        target.eatScaleY = 1;
+        target.eatScaleX = 1 + 0.18 * damp * Math.abs(osc);
+        target.eatScaleY = Math.max(0.72, 1 - 0.18 * damp * Math.abs(osc));
         target.eatAlpha = 1;
       } else {
-        const g = smoothstep01((phaseSec - 0.26) / 0.36);
+        const g = smoothstep01((phaseSec - 0.30) / 0.38);
         state.y = er.seatY * (1 - g);
-        const gulpWave = Math.sin(g * Math.PI);
-        state.duoScaleX = 1 + 0.14 * gulpWave;
-        state.duoScaleY = 1 - 0.12 * gulpWave;
-        if (g >= 0.45 && !er.gulpPetStarted) {
+        const swell = Math.sin(g * Math.PI);
+        state.duoScaleX = 1 + 0.15 * swell;
+        state.duoScaleY = 1 - 0.11 * swell;
+        if (g >= 0.42 && !er.gulpPetStarted) {
           er.gulpPetStarted = true;
           state.eatStackRole = null;
           play('slime_pet', { manual: false, startMs: now });
         }
-        target.eatScaleX = Math.max(0.05, 1 - 0.85 * g);
-        target.eatScaleY = Math.max(0.05, 1 - 0.92 * g);
-        target.eatAlpha = Math.max(0, 1 - g);
+        // Wide belly-melt: mini flattens & spreads WIDE into Big Slime's lower belly instead of shrinking to a tiny dot!
+        target.eatScaleX = 1 + 0.25 * g;
+        target.eatScaleY = Math.max(0.04, 1 - 0.96 * g);
+        target.eatAlpha = Math.max(0, 1 - g * g);
         if (target.badgeEl) target.badgeEl.style.display = 'none';
       }
-      if (phaseSec >= 0.62) {
+      if (phaseSec >= 0.68) {
         spawnParticles('heart', state.x, STAGE_HEIGHT - 22, 6, 36);
         spawnParticles('star', state.x, STAGE_HEIGHT - 16, 5, 34);
         removeSubagentEntity(target);
@@ -5376,12 +5521,12 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       return;
     }
 
-    // Phase 4: burp (0.45s happy satisfied ^ w ^ settle -> slime_idle)
-    const b = Math.sin(Math.min(1, phaseSec / 0.45) * Math.PI);
+    // Phase 5: burp (0.42s gentle happy belly settle -> smooth cross-fade into slime_idle)
+    const b = Math.sin(Math.min(1, phaseSec / 0.42) * Math.PI);
     state.y = 0;
     state.duoScaleX = 1 + 0.05 * b;
     state.duoScaleY = 1 - 0.04 * b;
-    if (phaseSec >= 0.45) {
+    if (phaseSec >= 0.42) {
       state.eatRecall = null;
       state.eatStackRole = null;
       state.duoOffsetX = 0;
@@ -5398,7 +5543,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
   function stepAndRenderSubagents(dt, now) {
     const subPad = 24;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const size = getSubagentDisplaySize(); // ~42px at 84px default
     const padBox = Math.max(20, Math.round(size * 0.48));
     const cw = size + padBox * 2;
@@ -5619,7 +5764,29 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           spawnSubagentParticles(sub, sch.emitParticle, 1, 18);
         }
       }
-      sub.smoothRot += (sch.rotate - sub.smoothRot) * Math.min(1, dt * 18);
+      const subSmoothK = Math.min(1, dt * 26);
+      const stackVis = getStackMotionVisual(sub, now);
+      const eatAlpha = Math.max(0, Math.min(1, sub.eatAlpha ?? 1));
+      const eatSx = Number.isFinite(sub.eatScaleX) ? sub.eatScaleX : 1;
+      const eatSy = Number.isFinite(sub.eatScaleY) ? sub.eatScaleY : 1;
+      const targetSubSx = sch.scaleX * (sub.duoScaleX || 1) * stackVis.sx * eatSx;
+      const targetSubSy = sch.scaleY * (sub.duoScaleY || 1) * stackVis.sy * eatSy;
+      const targetSubOx = sch.offsetX + (sub.duoOffsetX || 0);
+      const targetSubOy = sch.offsetY + (sub.duoOffsetY || 0);
+      if (!sub.smoothInit) {
+        sub.smoothInit = true;
+        sub.smoothScaleX = targetSubSx;
+        sub.smoothScaleY = targetSubSy;
+        sub.smoothOffX = targetSubOx;
+        sub.smoothOffY = targetSubOy;
+        sub.smoothRot = sch.rotate;
+      } else {
+        sub.smoothScaleX += (targetSubSx - sub.smoothScaleX) * subSmoothK;
+        sub.smoothScaleY += (targetSubSy - sub.smoothScaleY) * subSmoothK;
+        sub.smoothOffX += (targetSubOx - sub.smoothOffX) * subSmoothK;
+        sub.smoothOffY += (targetSubOy - sub.smoothOffY) * subSmoothK;
+        sub.smoothRot += (sch.rotate - sub.smoothRot) * subSmoothK;
+      }
 
       if (sub.canvas && sub.ctx && atlasReady) {
         if (sub.canvas.width !== Math.round(cw * dpr) || sub.canvas.height !== Math.round(chBox * dpr)) {
@@ -5642,23 +5809,96 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           throwDir: sub.throwDir,
           chFlipX: sch.flipX,
         });
+
+        // Cross-module (75ms) & intra-module zero-dip frame blending for silky 60fps mini-slimes
+        if (!sub.lastRenderModKey) {
+          sub.lastRenderModKey = sMod.key;
+          sub.lastRenderFrameIdx = safeSubIdx;
+          sub.prevRenderModKey = sMod.key;
+          sub.prevRenderFrameIdx = safeSubIdx;
+          sub.prevRenderFlip = flip;
+          sub.fadeStartMs = -1;
+          sub.fadeDurMs = 0;
+        } else if (sMod.key !== sub.lastRenderModKey) {
+          if (MODULE_BY_KEY.has(sub.lastRenderModKey)) {
+            sub.prevRenderModKey = sub.lastRenderModKey;
+            sub.prevRenderFrameIdx = sub.lastRenderFrameIdx;
+            sub.prevRenderFlip = Boolean(sub.lastRenderFlip);
+            sub.fadeStartMs = now;
+            sub.fadeDurMs = CROSS_MODULE_BLEND_MS;
+          } else {
+            sub.prevRenderModKey = sMod.key;
+            sub.prevRenderFrameIdx = safeSubIdx;
+            sub.prevRenderFlip = flip;
+            sub.fadeStartMs = -1;
+            sub.fadeDurMs = 0;
+          }
+          sub.lastRenderModKey = sMod.key;
+          sub.lastRenderFrameIdx = safeSubIdx;
+        } else if (safeSubIdx !== sub.lastRenderFrameIdx) {
+          if (sch.crossfadeMs > 0) {
+            sub.prevRenderModKey = sMod.key;
+            sub.prevRenderFrameIdx = sub.lastRenderFrameIdx;
+            sub.prevRenderFlip = Boolean(sub.lastRenderFlip);
+            sub.fadeStartMs = now;
+            sub.fadeDurMs = sch.crossfadeMs;
+          } else {
+            sub.prevRenderModKey = sMod.key;
+            sub.prevRenderFrameIdx = safeSubIdx;
+            sub.prevRenderFlip = flip;
+            sub.fadeStartMs = -1;
+            sub.fadeDurMs = 0;
+          }
+          sub.lastRenderFrameIdx = safeSubIdx;
+        }
+        sub.lastRenderFlip = flip;
+
+        let subFadeAlpha = 1;
+        if (
+          sub.fadeDurMs > 0 &&
+          sub.fadeStartMs >= 0 &&
+          (sub.prevRenderModKey !== sMod.key || sub.prevRenderFrameIdx !== safeSubIdx)
+        ) {
+          const subFadeElapsed = now - sub.fadeStartMs;
+          if (subFadeElapsed >= 0 && subFadeElapsed < sub.fadeDurMs) {
+            subFadeAlpha = smoothstep01(subFadeElapsed / sub.fadeDurMs);
+          } else {
+            sub.fadeStartMs = -1;
+            sub.fadeDurMs = 0;
+            sub.prevRenderModKey = sMod.key;
+            sub.prevRenderFrameIdx = safeSubIdx;
+            sub.prevRenderFlip = flip;
+          }
+        }
+        sub.crossFadeActive = subFadeAlpha < 1;
+
         const drawSrc = getThemedAtlas(sub.theme) || atlasImg;
         const pxPivot = padBox + size / 2;
         const pyPivot = padBox + size * sch.pivotY;
-        const stackVis = getStackMotionVisual(sub, now);
-        const eatAlpha = Math.max(0, Math.min(1, sub.eatAlpha ?? 1));
-        const eatSx = Number.isFinite(sub.eatScaleX) ? sub.eatScaleX : 1;
-        const eatSy = Number.isFinite(sub.eatScaleY) ? sub.eatScaleY : 1;
 
         sub.ctx.save();
-        sub.ctx.globalAlpha = eatAlpha;
-        sub.ctx.translate(pxPivot + sch.offsetX + (sub.duoOffsetX || 0), pyPivot + sch.offsetY + (sub.duoOffsetY || 0));
+        sub.ctx.translate(pxPivot + sub.smoothOffX, pyPivot + sub.smoothOffY);
         sub.ctx.rotate(sub.smoothRot);
-        sub.ctx.scale(
-          (flip ? -1 : 1) * sch.scaleX * (sub.duoScaleX || 1) * stackVis.sx * eatSx,
-          sch.scaleY * (sub.duoScaleY || 1) * stackVis.sy * eatSy
-        );
-        sub.ctx.drawImage(drawSrc, sx, sy, CELL, CELL, -size / 2, -size * sch.pivotY, size, size);
+        sub.ctx.scale((flip ? -1 : 1) * sub.smoothScaleX, sub.smoothScaleY);
+        if (subFadeAlpha < 1) {
+          const prevSubMod = MODULE_BY_KEY.get(sub.prevRenderModKey) || sMod;
+          const [psx, psy] = prevSubMod.frames[Math.min(sub.prevRenderFrameIdx, prevSubMod.frames.length - 1)] || [sx, sy];
+          const prevFlipDiff = Boolean(sub.prevRenderFlip) !== Boolean(flip);
+          sub.ctx.globalAlpha = eatAlpha * Math.min(1, 2 * (1 - subFadeAlpha));
+          if (prevFlipDiff) {
+            sub.ctx.save();
+            sub.ctx.scale(-1, 1);
+            sub.ctx.drawImage(drawSrc, psx, psy, CELL, CELL, -size / 2, -size * sch.pivotY, size, size);
+            sub.ctx.restore();
+          } else {
+            sub.ctx.drawImage(drawSrc, psx, psy, CELL, CELL, -size / 2, -size * sch.pivotY, size, size);
+          }
+          sub.ctx.globalAlpha = eatAlpha * Math.min(1, 2 * subFadeAlpha);
+          sub.ctx.drawImage(drawSrc, sx, sy, CELL, CELL, -size / 2, -size * sch.pivotY, size, size);
+        } else {
+          sub.ctx.globalAlpha = eatAlpha;
+          sub.ctx.drawImage(drawSrc, sx, sy, CELL, CELL, -size / 2, -size * sch.pivotY, size, size);
+        }
         sub.ctx.globalAlpha = 1;
         sub.ctx.restore();
 
@@ -5743,14 +5983,15 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     fadeAlpha = 1,
     now = performance.now(),
     maxTierAlpha = 0,
-    theme = cfg.slimeTheme
+    theme = cfg.slimeTheme,
+    prevModKey = modKey
   ) {
     // WORN golden 4-pointed star mini-crown seated FLUSH ON Big Slime's forehead contour between the ears
     // (0px floating air gap, ZERO bob, drawn inside the main sprite transform block, pure fillRect only!)
     // Upgrades seamlessly into the Prism Star-Crown when maxTierAlpha > 0.05!
     const curAnchor = getBigSlimeCrownAnchor(modKey, frameIdx);
     if (!curAnchor) return;
-    const prevAnchor = fadeAlpha < 1 ? getBigSlimeCrownAnchor(modKey, prevFrameIdx) || curAnchor : curAnchor;
+    const prevAnchor = fadeAlpha < 1 ? getBigSlimeCrownAnchor(prevModKey || modKey, prevFrameIdx) || curAnchor : curAnchor;
     const xOffRatio = prevAnchor.xOffRatio + (curAnchor.xOffRatio - prevAnchor.xOffRatio) * fadeAlpha;
     const fhYRatio = prevAnchor.foreheadYRatio + (curAnchor.foreheadYRatio - prevAnchor.foreheadYRatio) * fadeAlpha;
 
@@ -5880,6 +6121,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     }
 
     // 2. Sync active-task subagent lifecycle (NEVER touches manual non-hostManaged subagents!)
+    const hasConvField = Object.prototype.hasOwnProperty.call(snapshot, 'conversationId');
+    const incomingConvId = hasConvField
+      ? (snapshot.conversationId == null ? '' : String(snapshot.conversationId).trim())
+      : null;
+
     if (Array.isArray(snapshot.subagents)) {
       const incomingMap = new Map();
       for (const raw of snapshot.subagents) {
@@ -5899,9 +6145,36 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         });
       }
 
-      if (!state.hostSubagentHydrated) {
-        // First snapshot after mount: ONLY spawn currently active subagents (no retroactive completed spam!)
+      const conversationSwitched = Boolean(
+        state.hostSubagentHydrated &&
+        hasConvField &&
+        incomingConvId !== state.hostConversationId
+      );
+
+      if (!state.hostSubagentHydrated || conversationSwitched) {
+        // Initial mount hydration OR switching conversations / New Conversation:
+        // SILENT RE-HYDRATION (ZERO false split or false eat animations!)
         state.hostSubagentHydrated = true;
+        if (hasConvField) {
+          state.hostConversationId = incomingConvId;
+        }
+        if (conversationSwitched) {
+          if (state.eatRecall) {
+            cancelEatRecall();
+          }
+          if (state.duo) {
+            cancelDuoInteraction();
+          }
+          for (let i = state.subagents.length - 1; i >= 0; i--) {
+            const oldSub = state.subagents[i];
+            if (!oldSub.hostManaged) continue;
+            const keepRec = incomingMap.get(oldSub.id);
+            if (!keepRec || !keepRec.active) {
+              removeSubagentEntity(oldSub);
+            }
+          }
+          state.hostTrackedSubagents.clear();
+        }
         for (const [sid, rec] of incomingMap.entries()) {
           state.hostTrackedSubagents.set(sid, { ...rec });
           if (rec.active) {
@@ -6270,7 +6543,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
   function drawProp() {
     if (!propCanvas || !propCtx) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const size = Math.round(cfg.displaySize * 0.56);
     propCanvas.width = Math.round(size * dpr);
     propCanvas.height = Math.round(size * dpr);
@@ -6286,67 +6559,161 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     propCtx.drawImage(atlasImg, sx, sy, CELL, CELL, 0, 0, size, size);
   }
 
+  function isVisualCard(el) {
+    if (!el) return false;
+    try {
+      const cs =
+        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+          ? window.getComputedStyle(el)
+          : null;
+      const st = el.style || {};
+      const br = parseFloat(cs?.borderRadius || st.borderRadius || '0');
+      if (Number.isFinite(br) && br >= 6) return true;
+      const bw = parseFloat(cs?.borderTopWidth || cs?.borderWidth || st.borderWidth || '0');
+      const bs = String(cs?.borderTopStyle || cs?.borderStyle || st.borderStyle || '');
+      if (
+        (Number.isFinite(bw) && bw >= 1 && bs !== 'none' && bs !== 'hidden') ||
+        (typeof st.border === 'string' && st.border.trim() !== '' && st.border.trim() !== 'none')
+      ) {
+        return true;
+      }
+      const bg = String(cs?.backgroundColor || st.backgroundColor || '').trim();
+      if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'rgba(0,0,0,0)') {
+        return true;
+      }
+    } catch {}
+    return false;
+  }
+
   function findComposerAnchor() {
-    const selectors = [
-      '[data-testid="agent-input-box"]',
-      '[contenteditable="true"][aria-label="Message input"]',
-      'form textarea',
-      '[contenteditable="true"][role="textbox"]',
-      '[contenteditable="true"]',
+    const selectorGroups = [
+      { sel: '[data-testid="agent-input-box"]', explicit: true },
+      {
+        sel: '[contenteditable="true"][aria-label*="Message" i], [contenteditable="true"][aria-label*="Ask" i], [contenteditable="true"][aria-label*="Prompt" i], [contenteditable="true"][aria-label*="Chat" i], [contenteditable="true"][aria-label*="Input" i]',
+        explicit: false,
+      },
+      { sel: '[role="combobox"][contenteditable="true"], [role="textbox"][contenteditable="true"]', explicit: false },
+      { sel: 'form textarea, textarea[placeholder], textarea', explicit: false },
+      { sel: '[contenteditable="true"]', explicit: false },
     ];
     const vh = window.innerHeight || 900;
     const vw = window.innerWidth || 1440;
-    for (const sel of selectors) {
+    for (const group of selectorGroups) {
       let rawNodes = [];
-      if (typeof document.querySelectorAll === 'function') {
-        rawNodes = Array.from(document.querySelectorAll(sel) || []);
-      } else if (typeof document.querySelector === 'function') {
-        const one = document.querySelector(sel);
-        if (one) rawNodes = [one];
+      try {
+        if (typeof document.querySelectorAll === 'function') {
+          rawNodes = Array.from(document.querySelectorAll(group.sel) || []);
+        } else if (typeof document.querySelector === 'function') {
+          const one = document.querySelector(group.sel);
+          if (one) rawNodes = [one];
+        }
+      } catch {
+        rawNodes = [];
       }
       const candidates = [];
       for (const el of rawNodes) {
         if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+        try {
+          const cs =
+            typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+              ? window.getComputedStyle(el)
+              : null;
+          if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || String(cs.opacity) === '0')) {
+            continue;
+          }
+        } catch {}
         const rect = el.getBoundingClientRect();
         if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) continue;
-        if (rect.width < 240 || rect.height < 24) continue;
+        if (rect.width < 200 || rect.height < 20) continue;
         const bottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
         if (rect.top >= vh || bottom <= 0) continue;
+        // Skip top navigation/search bars while keeping centered New Conversation composers anywhere in [72 .. vh].
+        if (!group.explicit && vh > 400 && rect.top < 72) continue;
         candidates.push({ el, rect, bottom });
       }
       if (!candidates.length) continue;
 
-      // Prefer visible inputs in the lower 55% band (real AGY chat composers); fall back to all visible matches in compact previews.
-      const bottomBand = candidates.filter((c) => c.bottom > vh * 0.45);
+      // Keep a single centered New Conversation composer even when above 45% vh; only prefer lower-band when multiple exist.
+      const bottomBand = candidates.length > 1 ? candidates.filter((c) => c.bottom > vh * 0.45) : [];
       const pool = bottomBand.length > 0 ? bottomBand : candidates;
       // Deterministically pick the primary main-chat composer (leftmost rect.left) so dual-pane subagent inputs never hijack the pet!
       pool.sort((a, b) => a.rect.left - b.rect.left);
       const chosen = pool[0];
       const rect = chosen.rect;
-      let container = chosen.el;
-      for (let i = 0; i < 3 && container.parentElement; i++) {
-        const pr = container.parentElement.getBoundingClientRect();
+      let cur = chosen.el;
+      let bestCard = null;
+      let bestTight = chosen.el;
+      for (let i = 0; i < 6 && cur.parentElement; i++) {
+        const parent = cur.parentElement;
+        if (parent === document.body || parent === document.documentElement) break;
+        if (typeof parent.getBoundingClientRect !== 'function') break;
+        const pr = parent.getBoundingClientRect();
         if (
           pr &&
-          pr.width >= rect.width &&
-          pr.width <= rect.width + 140 &&
-          pr.height <= rect.height + 120 &&
-          pr.width < vw * 0.92
+          Number.isFinite(pr.width) &&
+          Number.isFinite(pr.height) &&
+          pr.width >= rect.width - 2 &&
+          pr.width <= rect.width + 180 &&
+          pr.height <= rect.height + 180 &&
+          pr.width < vw * 0.9
         ) {
-          container = container.parentElement;
+          const cardStyled = isVisualCard(parent);
+          const extraAbove = rect.top - pr.top;
+          // NEVER climb into a transparent/borderless wrapper that adds > 44px above the input (e.g. welcome heading wrapper!)
+          if (!cardStyled && extraAbove > 44) {
+            break;
+          }
+          cur = parent;
+          if (cardStyled) {
+            bestCard = parent;
+          } else if (extraAbove <= 24) {
+            bestTight = parent;
+          }
         } else {
           break;
         }
       }
-      return container;
+      return bestCard || bestTight;
     }
     return null;
   }
 
-  function syncStagePosition() {
+  function syncStagePosition(nowOverride) {
     if (!stageEl) return;
-    const now = performance.now();
+    const now =
+      typeof nowOverride === 'number' && Number.isFinite(nowOverride)
+        ? nowOverride
+        : Math.max(performance.now(), state.lastStepNow || 0);
+
+    // Clear transient anchor hold immediately on SPA route changes so new screens re-anchor without delay.
+    const curHref =
+      typeof window !== 'undefined' && window.location && typeof window.location.href === 'string'
+        ? window.location.href
+        : '';
+    if (lastAnchorHref && curHref && curHref !== lastAnchorHref) {
+      lastValidAnchorRect = null;
+      lastValidAnchorTs = 0;
+    }
+    if (curHref) lastAnchorHref = curHref;
+
     const anchor = findComposerAnchor();
+    if (anchor !== observedAnchorEl) {
+      if (anchorResizeObs) {
+        try {
+          anchorResizeObs.disconnect();
+        } catch {}
+      }
+      observedAnchorEl = anchor || null;
+      if (observedAnchorEl && typeof ResizeObserver === 'function') {
+        try {
+          if (!anchorResizeObs) {
+            anchorResizeObs = new ResizeObserver(() => syncStagePosition());
+          }
+          anchorResizeObs.observe(observedAnchorEl);
+        } catch {}
+      }
+    }
+
     let nextLeft;
     let nextTop;
     let nextWidth;
@@ -6357,7 +6724,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       nextTop = Math.max(4, Math.round(r.top - STAGE_HEIGHT + 6));
       lastValidAnchorRect = { left: nextLeft, top: nextTop, width: nextWidth };
       lastValidAnchorTs = now;
-    } else if (lastValidAnchorRect && now - lastValidAnchorTs < 900) {
+    } else if (lastValidAnchorRect && now - lastValidAnchorTs < 350) {
       // Hold last valid composer rect briefly during transient React re-renders so the stage never teleports!
       nextLeft = lastValidAnchorRect.left;
       nextTop = lastValidAnchorRect.top;
@@ -6368,19 +6735,29 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       nextTop = Math.max(4, window.innerHeight - STAGE_HEIGHT - 14);
     }
 
+    const prevStageWidth = lastStageWidth;
     stageWidth = nextWidth;
+    lastStageWidth = nextWidth;
     if (
       !Number.isFinite(lastStageBox.left) ||
-      Math.abs(nextLeft - lastStageBox.left) >= 2 ||
-      Math.abs(nextTop - lastStageBox.top) >= 2 ||
-      Math.abs(nextWidth - lastStageBox.width) >= 2
+      Math.abs(nextLeft - lastStageBox.left) >= 1 ||
+      Math.abs(nextTop - lastStageBox.top) >= 1 ||
+      Math.abs(nextWidth - lastStageBox.width) >= 1
     ) {
       lastStageBox = { left: nextLeft, top: nextTop, width: nextWidth };
       stageEl.style.left = `${nextLeft}px`;
       stageEl.style.top = `${nextTop}px`;
       stageEl.style.width = `${nextWidth}px`;
     }
+
     const pad = getStagePad(state.form);
+    if (prevStageWidth > 0 && Math.abs(nextWidth - prevStageWidth) >= 24 && !state.dragging && !state.stackId) {
+      const prevSpan = Math.max(1, prevStageWidth - pad * 2);
+      const nextSpan = Math.max(1, nextWidth - pad * 2);
+      const ratio = Math.min(1, Math.max(0, (state.x - pad) / prevSpan));
+      state.x = pad + ratio * nextSpan;
+      state.lastRenderedX = state.x;
+    }
     state.x = Math.min(Math.max(state.x, pad), Math.max(pad, stageWidth - pad));
     for (const sub of state.subagents) {
       sub.x = Math.min(Math.max(sub.x, 24), Math.max(24, stageWidth - 24));
@@ -6391,6 +6768,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       tw.x = Math.min(Math.max(tw.x, twPad), Math.max(twPad, stageWidth - twPad));
       layoutTower(tw, 0, now, true);
     }
+    syncMainHitbox();
   }
 
   function detectHostSignal() {
@@ -6455,6 +6833,40 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       });
       return b;
     };
+
+    if (!cfg.enableTestMenu) {
+      // Clean, compact production menu for live AGY users (hides dev test triggers & manual M01..M19 debug list!)
+      const userRow1 = document.createElement('div');
+      userRow1.className = 'agy-pet-menu-quick';
+      const userRow2 = document.createElement('div');
+      userRow2.className = 'agy-pet-menu-quick';
+      userRow1.append(
+        mkQuick('✦ 星光/模型色', () => toggleModelStarlightColor(), state.colorOverrideMode === 'starlight'),
+        mkQuick(cfg.calmMode ? '安静 / 活泼（安静）' : '安静 / 活泼（活泼）', () => {
+          cfg.calmMode = !cfg.calmMode;
+          state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
+        })
+      );
+      userRow2.append(
+        mkQuick(cfg.showHabitatProp ? '昼夜摆件：开' : '昼夜摆件：关', () => {
+          cfg.showHabitatProp = !cfg.showHabitatProp;
+          drawProp();
+        }),
+        ...(EGGS.length ? [mkQuick('🎲 随机彩蛋', () => playRandomEgg({ manual: true, durationMs: 6000 }))] : []),
+        mkQuick('💞 大小互动', () => triggerDuoInteraction())
+      );
+      menu.append(userRow1, userRow2);
+
+      document.body.appendChild(menu);
+      const mw = 236;
+      const mh = Math.min(180, menu.offsetHeight || 116);
+      const left = Math.min(Math.max(8, clientX), window.innerWidth - mw - 8);
+      const top = Math.min(Math.max(8, clientY - mh), window.innerHeight - mh - 8);
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+      menuEl = menu;
+      return;
+    }
 
     if (cfg.enableCatgirl) {
       formRow.append(
@@ -6633,6 +7045,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTs) / 1000));
     lastFrameTs = now;
     state.lastStepNow = now;
+    // Continuous lightweight composer layout tracking (catches centered->bottom transitions & flex shifts without window resize)
+    if (now - lastStageSyncTs >= 220 || now < lastStageSyncTs) {
+      lastStageSyncTs = now;
+      syncStagePosition(now);
+    }
     const mod = MODULE_BY_KEY.get(state.moduleKey) || MODULE_BY_KEY.get('slime_idle');
 
     // Observe AGY host status periodically (never interrupt an active duo interaction, stack tower, eat-recall, or mid-air flight!)
@@ -6644,7 +7061,41 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
       if (nextStatus === 'thinking' && prevStatus !== 'thinking') {
         state.lastActivityAt = Date.now();
-        if (cfg.enableCatgirl) {
+        if (!cfg.enableTestMenu) {
+      // Clean, compact production menu for live AGY users (hides dev test triggers & manual M01..M19 debug list!)
+      const userRow1 = document.createElement('div');
+      userRow1.className = 'agy-pet-menu-quick';
+      const userRow2 = document.createElement('div');
+      userRow2.className = 'agy-pet-menu-quick';
+      userRow1.append(
+        mkQuick('✦ 星光/模型色', () => toggleModelStarlightColor(), state.colorOverrideMode === 'starlight'),
+        mkQuick(cfg.calmMode ? '安静 / 活泼（安静）' : '安静 / 活泼（活泼）', () => {
+          cfg.calmMode = !cfg.calmMode;
+          state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
+        })
+      );
+      userRow2.append(
+        mkQuick(cfg.showHabitatProp ? '昼夜摆件：开' : '昼夜摆件：关', () => {
+          cfg.showHabitatProp = !cfg.showHabitatProp;
+          drawProp();
+        }),
+        ...(EGGS.length ? [mkQuick('🎲 随机彩蛋', () => playRandomEgg({ manual: true, durationMs: 6000 }))] : []),
+        mkQuick('💞 大小互动', () => triggerDuoInteraction())
+      );
+      menu.append(userRow1, userRow2);
+
+      document.body.appendChild(menu);
+      const mw = 236;
+      const mh = Math.min(180, menu.offsetHeight || 116);
+      const left = Math.min(Math.max(8, clientX), window.innerWidth - mw - 8);
+      const top = Math.min(Math.max(8, clientY - mh), window.innerHeight - mh - 8);
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+      menuEl = menu;
+      return;
+    }
+
+    if (cfg.enableCatgirl) {
           if (isSlimeForm(state.form)) {
             state.transformFromSize = getFormDisplaySize(state.form);
             state.transformToSize = getFormDisplaySize('catgirl');
@@ -6657,7 +7108,41 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         }
       } else if (nextStatus === 'working' && prevStatus !== 'working') {
         state.lastActivityAt = Date.now();
-        if (cfg.enableCatgirl) {
+        if (!cfg.enableTestMenu) {
+      // Clean, compact production menu for live AGY users (hides dev test triggers & manual M01..M19 debug list!)
+      const userRow1 = document.createElement('div');
+      userRow1.className = 'agy-pet-menu-quick';
+      const userRow2 = document.createElement('div');
+      userRow2.className = 'agy-pet-menu-quick';
+      userRow1.append(
+        mkQuick('✦ 星光/模型色', () => toggleModelStarlightColor(), state.colorOverrideMode === 'starlight'),
+        mkQuick(cfg.calmMode ? '安静 / 活泼（安静）' : '安静 / 活泼（活泼）', () => {
+          cfg.calmMode = !cfg.calmMode;
+          state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
+        })
+      );
+      userRow2.append(
+        mkQuick(cfg.showHabitatProp ? '昼夜摆件：开' : '昼夜摆件：关', () => {
+          cfg.showHabitatProp = !cfg.showHabitatProp;
+          drawProp();
+        }),
+        ...(EGGS.length ? [mkQuick('🎲 随机彩蛋', () => playRandomEgg({ manual: true, durationMs: 6000 }))] : []),
+        mkQuick('💞 大小互动', () => triggerDuoInteraction())
+      );
+      menu.append(userRow1, userRow2);
+
+      document.body.appendChild(menu);
+      const mw = 236;
+      const mh = Math.min(180, menu.offsetHeight || 116);
+      const left = Math.min(Math.max(8, clientX), window.innerWidth - mw - 8);
+      const top = Math.min(Math.max(8, clientY - mh), window.innerHeight - mh - 8);
+      menu.style.left = `${Math.round(left)}px`;
+      menu.style.top = `${Math.round(top)}px`;
+      menuEl = menu;
+      return;
+    }
+
+    if (cfg.enableCatgirl) {
           if (isSlimeForm(state.form)) {
             state.transformFromSize = getFormDisplaySize(state.form);
             state.transformToSize = getFormDisplaySize('catgirl');
@@ -6999,7 +7484,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       stackSway: state.stackId ? (state.stackSway || 0) : 0,
     });
     state.frameIdx = ch.frameIdx;
-    const rotFollow = state.dragging ? 24 : 18;
+    const rotFollow = state.dragging ? 28 : 26;
     state.smoothRot += (ch.rotate - state.smoothRot) * Math.min(1, dt * rotFollow);
     if (Math.abs(ch.rotate) < 1e-4 && Math.abs(state.smoothRot) < 5e-4) {
       state.smoothRot = 0;
@@ -7061,11 +7546,30 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         syncContrastFilter(curLightBg);
       }
       const activeMod = activeEgg ? null : (MODULE_BY_KEY.get(state.moduleKey) || mod);
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const size = Math.round(state.renderSize);
       const mainStackVis = getStackMotionVisual(state, now);
       const mainRenderX = state.x + mainStackVis.ox;
       const mainRenderY = state.y + mainStackVis.oy;
+
+      // 60fps critically-damped transform smoothing (eliminates any 1-frame snap across phase/module transitions!)
+      const targetMainSx = ch.scaleX * (state.duoScaleX || 1) * mainStackVis.sx;
+      const targetMainSy = ch.scaleY * (state.duoScaleY || 1) * mainStackVis.sy;
+      const targetMainOx = ch.offsetX + (state.duoOffsetX || 0);
+      const targetMainOy = ch.offsetY + (state.duoOffsetY || 0);
+      if (!state.smoothInit) {
+        state.smoothInit = true;
+        state.smoothScaleX = targetMainSx;
+        state.smoothScaleY = targetMainSy;
+        state.smoothOffX = targetMainOx;
+        state.smoothOffY = targetMainOy;
+      } else {
+        const mainSmoothK = Math.min(1, dt * 26);
+        state.smoothScaleX += (targetMainSx - state.smoothScaleX) * mainSmoothK;
+        state.smoothScaleY += (targetMainSy - state.smoothScaleY) * mainSmoothK;
+        state.smoothOffX += (targetMainOx - state.smoothOffX) * mainSmoothK;
+        state.smoothOffY += (targetMainOy - state.smoothOffY) * mainSmoothK;
+      }
 
       // Capture high-combo aerial comet trails (combo >= 3) OR max-tier pixel speed afterimages during active locomotion
       const moveDx = mainRenderX - (Number.isFinite(state.lastRenderedX) ? state.lastRenderedX : mainRenderX);
@@ -7095,35 +7599,6 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
       const safeIdx = activeEgg ? 0 : Math.min(state.frameIdx, activeMod.frames.length - 1);
       const renderKey = activeEgg ? activeEgg.key : activeMod.key;
-      if (renderKey !== state.lastRenderModKey) {
-        state.lastRenderModKey = renderKey;
-        state.lastRenderFrameIdx = safeIdx;
-        state.prevRenderFrameIdx = safeIdx;
-        state.fadeStartMs = -1;
-      } else if (safeIdx !== state.lastRenderFrameIdx) {
-        if (ch.crossfadeMs > 0) {
-          state.prevRenderFrameIdx = state.lastRenderFrameIdx;
-          state.fadeStartMs = now;
-        } else {
-          state.prevRenderFrameIdx = safeIdx;
-          state.fadeStartMs = -1;
-        }
-        state.lastRenderFrameIdx = safeIdx;
-      }
-
-      let fadeAlpha = 1;
-      if (ch.crossfadeMs > 0 && state.fadeStartMs >= 0 && state.prevRenderFrameIdx !== safeIdx) {
-        const fadeElapsed = now - state.fadeStartMs;
-        if (fadeElapsed >= 0 && fadeElapsed < ch.crossfadeMs) {
-          fadeAlpha = smoothstep01(fadeElapsed / ch.crossfadeMs);
-        } else {
-          state.fadeStartMs = -1;
-          state.prevRenderFrameIdx = safeIdx;
-        }
-      }
-
-      const [sx, sy] = activeEgg ? (activeEgg.frame || [0, 0]) : (activeMod.frames[safeIdx] || [0, 0]);
-      const cellSz = activeEgg ? EGG_CELL : CELL;
       const flip = activeEgg
         ? false
         : computeSpriteFlip(activeMod.key, safeIdx, state.facing, {
@@ -7132,6 +7607,71 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
             throwDir: state.throwDir,
             chFlipX: ch.flipX,
           });
+      if (!state.lastRenderModKey) {
+        state.lastRenderModKey = renderKey;
+        state.lastRenderFrameIdx = safeIdx;
+        state.prevRenderModKey = renderKey;
+        state.prevRenderFrameIdx = safeIdx;
+        state.prevRenderFlip = flip;
+        state.fadeStartMs = -1;
+        state.fadeDurMs = 0;
+      } else if (renderKey !== state.lastRenderModKey) {
+        const prevWasEgg = EGG_BY_KEY.has(state.lastRenderModKey);
+        if (!activeEgg && !prevWasEgg && MODULE_BY_KEY.has(state.lastRenderModKey)) {
+          state.prevRenderModKey = state.lastRenderModKey;
+          state.prevRenderFrameIdx = state.lastRenderFrameIdx;
+          state.prevRenderFlip = Boolean(state.lastRenderFlip);
+          state.fadeStartMs = now;
+          state.fadeDurMs = CROSS_MODULE_BLEND_MS;
+        } else {
+          state.prevRenderModKey = renderKey;
+          state.prevRenderFrameIdx = safeIdx;
+          state.prevRenderFlip = flip;
+          state.fadeStartMs = -1;
+          state.fadeDurMs = 0;
+        }
+        state.lastRenderModKey = renderKey;
+        state.lastRenderFrameIdx = safeIdx;
+      } else if (safeIdx !== state.lastRenderFrameIdx) {
+        if (!activeEgg && ch.crossfadeMs > 0) {
+          state.prevRenderModKey = renderKey;
+          state.prevRenderFrameIdx = state.lastRenderFrameIdx;
+          state.prevRenderFlip = Boolean(state.lastRenderFlip);
+          state.fadeStartMs = now;
+          state.fadeDurMs = ch.crossfadeMs;
+        } else {
+          state.prevRenderModKey = renderKey;
+          state.prevRenderFrameIdx = safeIdx;
+          state.prevRenderFlip = flip;
+          state.fadeStartMs = -1;
+          state.fadeDurMs = 0;
+        }
+        state.lastRenderFrameIdx = safeIdx;
+      }
+      state.lastRenderFlip = flip;
+
+      let fadeAlpha = 1;
+      if (
+        !activeEgg &&
+        state.fadeDurMs > 0 &&
+        state.fadeStartMs >= 0 &&
+        (state.prevRenderModKey !== renderKey || state.prevRenderFrameIdx !== safeIdx)
+      ) {
+        const fadeElapsed = now - state.fadeStartMs;
+        if (fadeElapsed >= 0 && fadeElapsed < state.fadeDurMs) {
+          fadeAlpha = smoothstep01(fadeElapsed / state.fadeDurMs);
+        } else {
+          state.fadeStartMs = -1;
+          state.fadeDurMs = 0;
+          state.prevRenderModKey = renderKey;
+          state.prevRenderFrameIdx = safeIdx;
+          state.prevRenderFlip = flip;
+        }
+      }
+      state.crossFadeActive = fadeAlpha < 1;
+
+      const [sx, sy] = activeEgg ? (activeEgg.frame || [0, 0]) : (activeMod.frames[safeIdx] || [0, 0]);
+      const cellSz = activeEgg ? EGG_CELL : CELL;
 
       const drawSrc = activeEgg
         ? getThemedEggsAtlas(cfg.slimeTheme) || eggsImg
@@ -7191,15 +7731,15 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           state.afterimages.push({
             x: mainRenderX,
             y: mainRenderY,
-            offsetX: ch.offsetX + (state.duoOffsetX || 0),
-            offsetY: ch.offsetY + (state.duoOffsetY || 0),
+            offsetX: state.smoothOffX,
+            offsetY: state.smoothOffY,
             sx,
             sy,
             size,
             flip,
             rot: state.smoothRot,
-            scaleX: ch.scaleX * (state.duoScaleX || 1) * mainStackVis.sx,
-            scaleY: ch.scaleY * (state.duoScaleY || 1) * mainStackVis.sy,
+            scaleX: state.smoothScaleX,
+            scaleY: state.smoothScaleY,
             pivotY: ch.pivotY,
             life: wantsHighComboTrail ? 0.90 : 0.95,
             decay: wantsHighComboTrail ? 2.2 : 2.8,
@@ -7220,13 +7760,13 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       const showMaxAura = !activeEgg && state.starRingAlpha > 0.02 && isSlimeForm(state.form);
       petCtx.save();
       petCtx.translate(
-        pxPivot + ch.offsetX + (state.duoOffsetX || 0),
-        pyPivot + ch.offsetY + (state.duoOffsetY || 0)
+        pxPivot + state.smoothOffX,
+        pyPivot + state.smoothOffY
       );
       petCtx.rotate(state.smoothRot);
       petCtx.scale(
-        flipSign * ch.scaleX * (state.duoScaleX || 1) * mainStackVis.sx,
-        ch.scaleY * (state.duoScaleY || 1) * mainStackVis.sy
+        flipSign * state.smoothScaleX,
+        state.smoothScaleY
       );
       if (showMaxAura) {
         const auraPulse = 0.5 + 0.5 * Math.sin((now / 1000) * 0.35 * Math.PI * 2);
@@ -7241,9 +7781,18 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         petCtx.shadowOffsetY = 0;
       }
       if (!activeEgg && fadeAlpha < 1) {
-        const [psx, psy] = activeMod.frames[Math.min(state.prevRenderFrameIdx, activeMod.frames.length - 1)] || [sx, sy];
+        const prevMod = MODULE_BY_KEY.get(state.prevRenderModKey) || activeMod;
+        const [psx, psy] = prevMod.frames[Math.min(state.prevRenderFrameIdx, prevMod.frames.length - 1)] || [sx, sy];
+        const prevFlipDiff = Boolean(state.prevRenderFlip) !== Boolean(flip);
         petCtx.globalAlpha = baseAlpha * Math.min(1, 2 * (1 - fadeAlpha));
-        petCtx.drawImage(drawSrc, psx, psy, cellSz, cellSz, -size / 2, -size * ch.pivotY, size, size);
+        if (prevFlipDiff) {
+          petCtx.save();
+          petCtx.scale(-1, 1);
+          petCtx.drawImage(drawSrc, psx, psy, cellSz, cellSz, -size / 2, -size * ch.pivotY, size, size);
+          petCtx.restore();
+        } else {
+          petCtx.drawImage(drawSrc, psx, psy, cellSz, cellSz, -size / 2, -size * ch.pivotY, size, size);
+        }
         petCtx.globalAlpha = baseAlpha * Math.min(1, 2 * fadeAlpha);
         petCtx.drawImage(drawSrc, sx, sy, cellSz, cellSz, -size / 2, -size * ch.pivotY, size, size);
         petCtx.globalAlpha = 1;
@@ -7270,7 +7819,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           fadeAlpha,
           now,
           state.starRingAlpha,
-          cfg.slimeTheme
+          cfg.slimeTheme,
+          state.prevRenderModKey
         );
         petCtx.globalAlpha = 1;
       }
@@ -7619,7 +8169,29 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       if (menuEl && !menuEl.contains(e.target)) closeMenu();
     }, { signal: sig });
 
-    window.addEventListener('resize', syncStagePosition, { signal: sig });
+    const onLayoutSync = () => syncStagePosition();
+    window.addEventListener('resize', onLayoutSync, { signal: sig });
+    window.addEventListener('focus', onLayoutSync, { signal: sig });
+    window.addEventListener('popstate', onLayoutSync, { signal: sig });
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (!document.hidden) syncStagePosition();
+        },
+        { signal: sig }
+      );
+    }
+    if (typeof setTimeout === 'function' && typeof clearTimeout === 'function') {
+      const bootSyncTimers = [150, 450, 1000, 2000].map((delayMs) =>
+        setTimeout(() => {
+          if (mounted) syncStagePosition();
+        }, delayMs)
+      );
+      sig.addEventListener('abort', () => {
+        for (const tid of bootSyncTimers) clearTimeout(tid);
+      });
+    }
 
     document.addEventListener(
       'input',
@@ -7641,15 +8213,16 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     );
 
     if (typeof ResizeObserver === 'function') {
-      resizeObs = new ResizeObserver(syncStagePosition);
+      resizeObs = new ResizeObserver(() => syncStagePosition());
       resizeObs.observe(document.body);
     }
 
     if (helpers && typeof helpers.watchHostMutations === 'function') {
-      hostObs = helpers.watchHostMutations(syncStagePosition, 250);
+      hostObs = helpers.watchHostMutations(() => syncStagePosition(), 250);
     }
 
     lastFrameTs = performance.now();
+    lastStageSyncTs = lastFrameTs;
     rafId = requestAnimationFrame(stepFrame);
   }
 
@@ -7657,6 +8230,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     if (nextCfg?.pet && typeof nextCfg.pet === 'object') {
       cfg = { ...cfg, ...nextCfg.pet };
       cfg.enableCatgirl = Boolean(cfg.enableCatgirl);
+      cfg.enableTestMenu = Boolean(cfg.enableTestMenu);
       cfg.slimeTheme = normalizeSlimeTheme(cfg.slimeTheme);
       if (!cfg.enableCatgirl && state.form === 'catgirl') {
         state.form = 'big_slime';
@@ -7679,6 +8253,16 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       resizeObs.disconnect();
       resizeObs = null;
     }
+    if (anchorResizeObs) {
+      try {
+        anchorResizeObs.disconnect();
+      } catch {}
+      anchorResizeObs = null;
+    }
+    observedAnchorEl = null;
+    lastAnchorHref = '';
+    lastStageSyncTs = 0;
+    lastStageWidth = 0;
     if (hostObs) {
       hostObs.disconnect();
       hostObs = null;
@@ -7712,6 +8296,9 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     lastKnownLightBg = null;
     state.hostTrackedSubagents.clear();
     state.hostSubagentHydrated = false;
+    state.hostConversationId = null;
+    state.smoothInit = false;
+    state.crossFadeActive = false;
     for (let i = state.subagents.length - 1; i >= 0; i--) {
       removeSubagentEntity(state.subagents[i]);
     }
@@ -7752,6 +8339,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       wrapAlpha: state.wrapAlpha,
       slimeTheme: cfg.slimeTheme,
       enableCatgirl: cfg.enableCatgirl,
+      enableTestMenu: cfg.enableTestMenu,
+      hostConversationId: state.hostConversationId,
       hostModelName: state.hostModelName,
       hostModelTheme: state.hostModelTheme,
       hostModelTier: state.hostModelTier,
@@ -7760,6 +8349,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       starRingAlpha: Number(state.starRingAlpha.toFixed(3)),
       afterimageCount: state.afterimages.length,
       comboPopupCount: state.comboPopups.length,
+      smoothScaleX: Number((state.smoothScaleX ?? 1).toFixed(3)),
+      smoothScaleY: Number((state.smoothScaleY ?? 1).toFixed(3)),
+      smoothOffX: Number((state.smoothOffX ?? 0).toFixed(2)),
+      smoothOffY: Number((state.smoothOffY ?? 0).toFixed(2)),
+      crossFadeActive: Boolean(state.crossFadeActive),
       hostStatus: state.hostStatus,
       displaySize: cfg.displaySize,
       slimeScale: cfg.slimeScale,

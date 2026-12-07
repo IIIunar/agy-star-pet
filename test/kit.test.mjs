@@ -29,6 +29,7 @@ import { buildReadOnlyProbeExpression } from '../tools/dom-probe.mjs';
 import { createMacosLauncher, isManagedLauncher, removeMacosLauncher } from '../tools/macos-launcher.mjs';
 import { PET_ATLAS_META } from '../ui/pet-atlas.js';
 import { PET_EGGS_META } from '../ui/pet-eggs-atlas.js';
+import { BridgeDaemon, extractConversationIdFromUrl } from '../sidecars/bridge/daemon.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const ROOT_DIR = path.resolve(path.dirname(__filename), '..');
@@ -54,6 +55,7 @@ function makeMockDom() {
       textContent: '',
       children: [],
       parentNode: null,
+      parentElement: null,
       classList: {
         add(c) { classes.add(c); },
         remove(c) { classes.delete(c); },
@@ -75,6 +77,7 @@ function makeMockDom() {
       removeAttribute(k) { attrs.delete(k); },
       appendChild(child) {
         child.parentNode = el;
+        child.parentElement = el;
         el.children.push(child);
         if (!elements.includes(child)) elements.push(child);
         return child;
@@ -86,6 +89,7 @@ function makeMockDom() {
         if (el.parentNode) {
           el.parentNode.children = el.parentNode.children.filter((c) => c !== el);
           el.parentNode = null;
+          el.parentElement = null;
         }
         const idx = elements.indexOf(el);
         if (idx >= 0) elements.splice(idx, 1);
@@ -150,12 +154,32 @@ function makeMockDom() {
     },
     querySelectorAll(sel) {
       if (sel === '[data-testid]') return elements.filter((e) => e.getAttribute('data-testid'));
+      if (sel === '[data-testid="agent-input-box"]') {
+        return elements.filter((e) => e.getAttribute('data-testid') === 'agent-input-box');
+      }
       if (sel === '[role]') return elements.filter((e) => e.getAttribute('role'));
       if (sel === 'button') return elements.filter((e) => e.tagName === 'BUTTON');
       if (sel === '[contenteditable="true"][aria-label="Message input"]') {
         return elements.filter(
           (e) => e.getAttribute('contenteditable') === 'true' && e.getAttribute('aria-label') === 'Message input'
         );
+      }
+      if (typeof sel === 'string' && sel.includes('aria-label*="Message"')) {
+        return elements.filter(
+          (e) =>
+            e.getAttribute('contenteditable') === 'true' &&
+            /(message|ask|prompt|chat|input)/i.test(String(e.getAttribute('aria-label') || ''))
+        );
+      }
+      if (typeof sel === 'string' && sel.includes('[role="combobox"][contenteditable="true"]')) {
+        return elements.filter(
+          (e) =>
+            e.getAttribute('contenteditable') === 'true' &&
+            (e.getAttribute('role') === 'combobox' || e.getAttribute('role') === 'textbox')
+        );
+      }
+      if (typeof sel === 'string' && sel.includes('textarea')) {
+        return elements.filter((e) => e.tagName === 'TEXTAREA');
       }
       if (sel === '[contenteditable="true"]') {
         return elements.filter((e) => e.getAttribute('contenteditable') === 'true');
@@ -236,6 +260,8 @@ function makeMockDom() {
     document,
     AbortController,
     performance,
+    setTimeout,
+    clearTimeout,
     Image: class MockImage {
       set src(v) {
         this._src = v;
@@ -265,7 +291,8 @@ function makeMockDom() {
     cancelAnimationFrame() {
       rafCb = null;
     },
-    getComputedStyle: () => Object.assign(['--bg-primary', '--fg-primary'], {}),
+    getComputedStyle: (el) => Object.assign(['--bg-primary', '--fg-primary'], (el && el.style) || {}),
+    location: { pathname: '/chat/conv-1', href: 'vscode-file://vscode-app/chat/conv-1' },
   };
   windowObj.window = windowObj;
   windowObj.globalThis = windowObj;
@@ -432,20 +459,20 @@ test('Bundler + Runtime + 19-Action + 36-Egg Pet Engine: idempotent mount, worn 
   assert.ok(document.getElementById('agy-ui-kit-pet-stage'));
   assert.ok(document.documentElement.getAttribute(KIT_ATTR)?.includes(payload.hash));
 
-  // Verify 128x128 HD v11 core atlas (12x10 = 1536x1280, 116f incl. M19 slime_stack) AND 36-egg atlas (6x6 = 768x768, 36 eggs)
-  assert.equal(PET_ATLAS_META.cellSize, 128, 'v11 HD atlas cellSize must be 128');
-  assert.equal(PET_ATLAS_META.width, 1536, 'v11 HD atlas width must be 1536 (12 cols x 128)');
-  assert.equal(PET_ATLAS_META.height, 1280, 'v11 HD atlas height must be 1280 (10 rows x 128)');
-  assert.ok(PET_ATLAS_META.stackMetrics, 'v11 atlas must expose pixel-exact stackMetrics');
+  // Verify 256x256 Retina HD v16 core atlas (12x10 = 3072x2560, 116f incl. M19 slime_stack) AND 36-egg atlas (6x6 = 1536x1536, 36 eggs)
+  assert.equal(PET_ATLAS_META.cellSize, 256, 'v16 Retina HD atlas cellSize must be 256');
+  assert.equal(PET_ATLAS_META.width, 3072, 'v16 Retina HD atlas width must be 3072 (12 cols x 256)');
+  assert.equal(PET_ATLAS_META.height, 2560, 'v16 Retina HD atlas height must be 2560 (10 rows x 256)');
+  assert.ok(PET_ATLAS_META.stackMetrics, 'v16 atlas must expose pixel-exact stackMetrics');
   for (const roleKey of ['base', 'mid', 'top', 'crushed']) {
     const sm = PET_ATLAS_META.stackMetrics[roleKey];
     assert.ok(sm && Number.isFinite(sm.topY) && Number.isFinite(sm.bottomY) && Number.isFinite(sm.bodyWidth) && Number.isFinite(sm.centerX), `stackMetrics.${roleKey} must have finite metrics`);
     assert.equal(Array.isArray(sm.frames) && sm.frames.length, 2, `stackMetrics.${roleKey}.frames must have 2 frames`);
   }
-  assert.equal(PET_EGGS_META.cellSize, 128, 'v11 eggs atlas cellSize must be 128');
-  assert.equal(PET_EGGS_META.width, 768, 'v11 eggs atlas width must be 768 (6 cols x 128)');
-  assert.equal(PET_EGGS_META.height, 768, 'v11 eggs atlas height must be 768 (6 rows x 128)');
-  assert.equal(PET_EGGS_META.eggs.length, 36, 'v11 eggs atlas must contain all 36 eggs (E01-E36)');
+  assert.equal(PET_EGGS_META.cellSize, 256, 'v16 eggs atlas cellSize must be 256');
+  assert.equal(PET_EGGS_META.width, 1536, 'v16 eggs atlas width must be 1536 (6 cols x 256)');
+  assert.equal(PET_EGGS_META.height, 1536, 'v16 eggs atlas height must be 1536 (6 rows x 256)');
+  assert.equal(PET_EGGS_META.eggs.length, 36, 'v16 eggs atlas must contain all 36 eggs (E01-E36)');
   const pet = windowObj[KIT_NAMESPACE].pet;
   // Verify v14 default AGY config (Big Slime main form, Catgirl disabled by default, status pill hidden)
   assert.equal(pet.getState().form, 'big_slime', 'v14 default initialForm must be big_slime');
@@ -555,15 +582,16 @@ test('Bundler + Runtime + 19-Action + 36-Egg Pet Engine: idempotent mount, worn 
   pet.setCalmMode(true);
   assert.equal(pet.getState().calmMode, true, 'setCalmMode(true) must restore calm mode');
 
-  // Verify calm idle/resting modules have zero rocking (rotate === 0), whisper-soft breathing (<= 2.5%), and 55ms calm cross-fade
+  // Verify v16 calm idle/resting modules have zero rocking (rotate === 0), whisper-soft breathing (<= 2.5%), and silky zero-dip cross-fade
   const calmSamples = [0, 80, 200, 420, 950, 1650, 2400, 3600, 4700, 5100, 6400, 7250];
+  const expectedCalmFade = { slime_idle: 140, d1_idle: 80, slime_melt: 75, c4_sleep: 75 };
   for (const calmKey of ['slime_idle', 'd1_idle', 'slime_melt', 'c4_sleep']) {
     for (const ms of calmSamples) {
       const ch = pet.evaluateChoreography(calmKey, ms, { isPreview: false });
       assert.equal(ch.rotate, 0, `${calmKey} at ${ms}ms must have rotate === 0 (no constant rocking)`);
       assert.ok(Math.abs(ch.scaleX - 1) <= 0.025, `${calmKey}.scaleX at ${ms}ms exceeds calm amplitude (got ${ch.scaleX})`);
       assert.ok(Math.abs(ch.scaleY - 1) <= 0.025, `${calmKey}.scaleY at ${ms}ms exceeds calm amplitude (got ${ch.scaleY})`);
-      assert.equal(ch.crossfadeMs, 55, `${calmKey} must use subtle 55ms calm cross-fade`);
+      assert.equal(ch.crossfadeMs, expectedCalmFade[calmKey], `${calmKey} must use v16 zero-dip cross-fade (${expectedCalmFade[calmKey]}ms)`);
     }
   }
   // Verify calm work/moon/pet rocking restraint & sparse particle cadence
@@ -573,31 +601,31 @@ test('Bundler + Runtime + 19-Action + 36-Egg Pet Engine: idempotent mount, worn 
     assert.ok(workCh.emitIntervalMs >= 900, 'd1_work particle rate must be calm (>= 900ms)');
     const moonCh = pet.evaluateChoreography('c2_moon', ms, { isPreview: false });
     assert.ok(Math.abs(moonCh.rotate) <= 0.012, `c2_moon rotate must stay <= 0.012 (got ${moonCh.rotate})`);
-    assert.equal(moonCh.crossfadeMs, 55);
+    assert.equal(moonCh.crossfadeMs, 75);
     const petCh = pet.evaluateChoreography('slime_pet', ms, { isPreview: false });
     assert.equal(petCh.rotate, 0, `M04 slime_pet must have rotate === 0 (no rocking; got ${petCh.rotate})`);
     assert.ok(Math.abs(petCh.scaleX - 1) <= 0.025, `slime_pet scaleX must stay <= 2.5% (got ${petCh.scaleX})`);
     assert.ok(Math.abs(petCh.scaleY - 1) <= 0.025, `slime_pet scaleY must stay <= 2.5% (got ${petCh.scaleY})`);
-    assert.equal(petCh.crossfadeMs, 0, 'M04 slime_pet must have crossfadeMs === 0 (zero flicker)');
+    assert.equal(petCh.crossfadeMs, 90, 'M04 slime_pet must use v16 90ms zero-dip morph on cohesive ^ w ^ frames');
   }
 
-  // Verify M04 (8f) soothing zero-flicker locked ^ w ^ headpat loop [0, 1, 2, 1, 0, 3, 6, 3] at 6.2 fps (skips f4/f5 face jump & f7 eye flip)
+  // Verify M04 (8f) soothing zero-flicker locked ^ w ^ headpat loop [0, 1, 2, 1, 0, 3, 6, 3] at v16 8.5 fps (skips f4/f5 face jump & f7 eye flip)
   const petSeq = [];
   for (let i = 0; i < 8; i++) {
-    const ms = Math.round(((i + 0.5) / 6.2) * 1000);
+    const ms = Math.round(((i + 0.5) / 8.5) * 1000);
     petSeq.push(pet.evaluateChoreography('slime_pet', ms, { isPreview: true }).frameIdx);
   }
   assert.deepEqual(petSeq, [0, 1, 2, 1, 0, 3, 6, 3], 'M04 slime_pet must cycle smoothly over locked ^ w ^ frames with zero face-jump/eye-flip');
 
-  // Verify M02 (10-frame 100%-forward sequence @ 12.5fps = 800ms, strictly skipping f7 & backward-turning f11!) & M10 (8f @ 12fps)
+  // Verify M02 (10-frame 100%-forward sequence @ v16 15fps = 667ms, strictly skipping f7 & backward-turning f11!) & M10 (8f @ 12fps)
   const m02Visited = new Set();
-  for (let ms = 0; ms < 800; ms += 12) {
+  for (let ms = 0; ms < 670; ms += 10) {
     const ch = pet.evaluateChoreography('slime_hop', ms, { isPreview: true });
     assert.notEqual(ch.frameIdx, 7, `M02 slime_hop must NEVER select redundant f7 (at ${ms}ms)`);
     assert.notEqual(ch.frameIdx, 11, `M02 slime_hop must NEVER select backward-glancing f11 (at ${ms}ms)`);
     m02Visited.add(ch.frameIdx);
     assert.ok(Math.abs(ch.rotate) <= 0.012, `M02 slime_hop at ${ms}ms must have |rotate| <= 0.012 (got ${ch.rotate})`);
-    assert.equal(ch.crossfadeMs, 24, 'M02 patrol must use gentle 24ms micro cross-fade');
+    assert.equal(ch.crossfadeMs, 68, 'M02 patrol must use v16 68ms full-frame zero-dip morph');
     if (ch.frameIdx <= 2 || ch.frameIdx >= 9) {
       assert.equal(ch.offsetY, 0, `M02 must stay grounded (offsetY === 0) on f${ch.frameIdx} at ${ms}ms (got ${ch.offsetY})`);
     }
@@ -606,9 +634,9 @@ test('Bundler + Runtime + 19-Action + 36-Egg Pet Engine: idempotent mount, worn 
   for (const ms of [0, 75, 150, 225, 296, 370, 445, 520, 580]) {
     const ch = pet.evaluateChoreography('d1_walk', ms, { isPreview: true });
     assert.ok(Math.abs(ch.rotate) <= 0.02, `d1_walk at ${ms}ms must have |rotate| <= 0.02 (got ${ch.rotate})`);
-    assert.equal(ch.crossfadeMs, 24, 'd1_walk patrol must use gentle 24ms micro cross-fade');
+    assert.equal(ch.crossfadeMs, 48, 'd1_walk patrol must use v16 48ms zero-dip cross-fade');
   }
-  const hopApex = pet.evaluateChoreography('slime_hop', 440, { isPreview: true });
+  const hopApex = pet.evaluateChoreography('slime_hop', 367, { isPreview: true });
   assert.ok(hopApex.offsetY < -4.5 && hopApex.offsetY >= -5.6, `M02 mid-hop apex must elevate ~5.5px (got ${hopApex.offsetY})`);
   const hopStart = pet.evaluateChoreography('slime_hop', 0, { isPreview: false, patrolRamp: 0 });
   assert.equal(hopStart.offsetY, 0, 'M02 patrol start ramp=0 must stay grounded for seamless M01 transition');
@@ -1476,7 +1504,7 @@ test('Bundler + Runtime + 19-Action + 36-Egg Pet Engine: idempotent mount, worn 
   assert.equal(shockEnd.scaleX, 1);
   assert.equal(shockEnd.scaleY, 1);
   assert.equal(shockEnd.rotate, 0);
-  assert.equal(shockEnd.crossfadeMs, 35, 'M07 recovery frames must use gentle 35ms cross-fade');
+  assert.equal(shockEnd.crossfadeMs, 58, 'M07 recovery frames must use v16 58ms zero-dip cross-fade');
 
   // Verify M03 calm 8-frame typing-peek choreography (180ms f0 intro -> calm holds f1/f4/f7 + crisp high-FPS glides f2/f3/f5/f6, never jumping back to f0)
   assert.equal(pet.evaluateChoreography('slime_melt', 60, { isPreview: false }).frameIdx, 0);
@@ -1803,7 +1831,8 @@ test('v14/v15 Pure-Effect UI, Big Slime Main Form Guard, Double-Click Color Togg
   assert.equal(pet.play('M09'), false);
   assert.equal(pet.getState().form, 'big_slime');
 
-  // Right-click menu must hide Catgirl & D1 M08-M17 and expose starlight/model color toggle + 9 slime modules
+  // Right-click menu (v16 default enableTestMenu: false) hides Catgirl, D1 M08-M17 & dev test list, exposing clean everyday controls;
+  // enabling enableTestMenu: true exposes M19 while still hiding Catgirl & D1 M08-M17!
   petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 200, clientY: 300 });
   const menuNode = document.getElementById('agy-ui-kit-pet-menu');
   assert.ok(menuNode, 'right-click must open action menu');
@@ -1817,8 +1846,17 @@ test('v14/v15 Pure-Effect UI, Big Slime Main Form Guard, Double-Click Color Togg
   assert.equal(menuTexts.some((t) => t.includes('全身猫娘')), false, 'menu must hide Catgirl button when enableCatgirl === false');
   assert.equal(menuTexts.some((t) => t === 'M09' || t === 'M08'), false, 'menu must hide D1 modules M08-M17');
   assert.equal(menuTexts.some((t) => t.includes('星光/模型色')), true, 'menu must expose Starlight/Model color toggle');
-  assert.equal(menuTexts.some((t) => t === 'M19'), true, 'menu must keep M19 slime_stack');
+  assert.equal(menuTexts.some((t) => t === 'M19'), false, 'default production menu must hide M19 debug list');
   menuNode.remove();
+
+  pet.update({ pet: { enableTestMenu: true } });
+  petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 200, clientY: 300 });
+  const devMenuNode = document.getElementById('agy-ui-kit-pet-menu');
+  const devMenuTexts = collectTexts(devMenuNode);
+  assert.equal(devMenuTexts.some((t) => t === 'M09' || t === 'M08'), false, 'dev menu still hides D1 modules when enableCatgirl === false');
+  assert.equal(devMenuTexts.some((t) => t === 'M19'), true, 'dev menu exposes M19 slime_stack');
+  devMenuNode.remove();
+  pet.update({ pet: { enableTestMenu: false } });
 
   // 2. v15 Max-Tier Prism Star-Crown Upgrade & Soft Breathing Cosmic Aura (NO hard ellipse ring, ZERO ctx.arc!)
   resetArcCallCount();
@@ -1979,7 +2017,11 @@ test('v14 Bidirectional Converge Eat Recall: Big Slime and target mini-slime bot
     tickRaf(simNow);
   }
 
-  assert.deepEqual(phases, ['converge', 'pounce', 'crush_eat', 'burp'], 'bidirectional eat recall must traverse converge -> pounce -> crush_eat -> burp');
+  assert.deepEqual(
+    phases,
+    ['converge', 'windup', 'pounce', 'crush_eat', 'burp'],
+    'v16 bidirectional eat recall must traverse converge -> windup -> pounce -> crush_eat -> burp'
+  );
   assert.ok(maxBigToward > 25, `Big Slime must actively hop toward mini-slime during converge (moved ${maxBigToward}px)`);
   assert.ok(maxSubToward > 35, `Mini-slime must eagerly hop toward Big Slime during converge (moved ${maxSubToward}px)`);
   assert.equal(pet.getState().subagentCount, 0);
@@ -2405,5 +2447,562 @@ test('v15.2 Pixel-Tight Hitboxes & Anti-Snap-Back Throw Physics (mid-flight guar
   assert.equal(thrownSt.facing, 1);
 
   assert.equal(getArcCallCount(), 0);
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v15.4 Daemon Health-Check Zero-Reinject & Auto-Recovery (no double-unwrap reset)', async () => {
+  const daemon = new BridgeDaemon({
+    rootDir: ROOT_DIR,
+    watchFiles: false,
+    logger: () => {},
+  });
+  assert.equal(daemon.pollIntervalMs, 1500, 'default daemon pollIntervalMs must be 1500ms');
+  daemon.running = true;
+  const payload = daemon.rebuildPayload();
+
+  let injectCount = 0;
+  let healthReturn = { alive: true, hash: payload.hash };
+  const fakeEntry = {
+    id: 'win-1',
+    title: 'Antigravity',
+    hash: payload.hash,
+    conn: {
+      closed: false,
+      close() { this.closed = true; },
+      async evaluate(expr, opts) {
+        if (typeof expr === 'string' && expr.includes('agy-ui-kit-pet-stage') && expr.includes('alive:')) {
+          return healthReturn;
+        }
+        if (typeof expr === 'string' && expr.includes('CREATE_PET_ENGINE')) {
+          injectCount += 1;
+          return undefined;
+        }
+        return undefined;
+      },
+    },
+  };
+  daemon.sessions.set('win-1', fakeEntry);
+
+  // 1. Direct unwrapped shape (real CdpConnection.evaluate returnByValue: true return!)
+  const h1 = await daemon.checkEntryHealth(fakeEntry);
+  assert.deepEqual(h1, { alive: true, hash: payload.hash });
+
+  // 2. Raw CDP envelope fallback also supported
+  healthReturn = { result: { value: { alive: true, hash: payload.hash } } };
+  const h2 = await daemon.checkEntryHealth(fakeEntry);
+  assert.deepEqual(h2, { alive: true, hash: payload.hash });
+
+  // 3. tick() with healthy unwrapped response MUST NOT re-inject (injectCount stays 0!)
+  healthReturn = { alive: true, hash: payload.hash };
+  const fakeDeps = {
+    discoverPortFn: () => ({ port: 9222 }),
+    listTargetsFn: async () => [{ id: 'win-1', title: 'Antigravity' }],
+  };
+  await daemon.tick(fakeDeps);
+  await daemon.tick(fakeDeps);
+  assert.equal(injectCount, 0, 'healthy window must NEVER be unmounted/re-injected on poll ticks');
+
+  // 4. Unhealthy response ({ alive: false, hash: null }) triggers immediate auto-recovery!
+  healthReturn = { alive: false, hash: null };
+  await daemon.tick(fakeDeps);
+  assert.equal(injectCount, 1, 'unmounted pet stage must auto-recover immediately');
+  daemon.running = false;
+});
+
+test('v15.4 Centered New-Conversation 5-Level Card Anchoring & Continuous 220ms Transition Tracking', () => {
+  const { windowObj, document, tickRaf } = makeMockDom();
+  windowObj.innerWidth = 1440;
+  windowObj.innerHeight = 970;
+
+  // Decoy top navigation search input (< 72px) must be ignored!
+  const topSearch = document.createElement('div');
+  topSearch.setAttribute('contenteditable', 'true');
+  topSearch.setAttribute('aria-label', 'Ask search');
+  topSearch.getBoundingClientRect = () => ({ left: 420, top: 14, width: 420, height: 32, bottom: 46, right: 840 });
+  document.body.appendChild(topSearch);
+
+  // 5-level nested composer card representing AGY New Conversation centered screen (39% vh < 45%!)
+  let mode = 'new_chat'; // 'new_chat' | 'bottom_chat' | 'empty'
+  const card = document.createElement('div');
+  card.style.borderRadius = '16px';
+  card.style.border = '1px solid rgba(255,255,255,0.14)';
+  card.getBoundingClientRect = () => {
+    if (mode === 'new_chat') return { left: 340, top: 328, width: 760, height: 140, bottom: 468, right: 1100 };
+    if (mode === 'bottom_chat') return { left: 422, top: 852, width: 595, height: 110, bottom: 962, right: 1017 };
+    return { left: 0, top: 0, width: 0, height: 0, bottom: 0, right: 0 };
+  };
+  document.body.appendChild(card);
+
+  let parent = card;
+  for (let lvl = 4; lvl >= 1; lvl--) {
+    const wrap = document.createElement('div');
+    const padX = (5 - lvl) * 4;
+    const padY = (5 - lvl) * 4;
+    wrap.getBoundingClientRect = () => {
+      const cr = card.getBoundingClientRect();
+      if (cr.width === 0) return cr;
+      return {
+        left: cr.left + padX,
+        top: cr.top + padY,
+        width: cr.width - padX * 2,
+        height: Math.max(40, cr.height - padY * 2),
+        bottom: cr.top + padY + Math.max(40, cr.height - padY * 2),
+        right: cr.right - padX,
+      };
+    };
+    parent.appendChild(wrap);
+    parent = wrap;
+  }
+
+  const input = document.createElement('div');
+  input.setAttribute('contenteditable', 'true');
+  input.setAttribute('aria-label', 'Ask anything');
+  input.getBoundingClientRect = () => {
+    if (mode === 'new_chat') return { left: 380, top: 340, width: 680, height: 40, bottom: 380, right: 1060 };
+    if (mode === 'bottom_chat') return { left: 442, top: 864, width: 555, height: 36, bottom: 900, right: 997 };
+    return { left: 0, top: 0, width: 0, height: 0, bottom: 0, right: 0 };
+  };
+  parent.appendChild(input);
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const stageEl = document.getElementById('agy-ui-kit-pet-stage');
+
+  // 1. Anchors directly onto the 5-level rounded New Conversation dialog card (even though bottom 380/970 = 39% < 45%)!
+  assert.equal(stageEl.style.left, '340px', 'centered New Conversation card left must anchor to 340px');
+  assert.equal(stageEl.style.top, '158px', 'centered New Conversation card top must anchor to 158px (328 - 176 + 6)');
+  assert.equal(stageEl.style.width, '760px', 'centered New Conversation card width must anchor to 760px');
+
+  // 2. Move composer to bottom chat WITHOUT firing window.resize -> stepFrame past 220ms auto-rebinds!
+  mode = 'bottom_chat';
+  let simNow = performance.now();
+  for (let i = 0; i < 14; i++) {
+    simNow += 20;
+    tickRaf(simNow);
+  }
+  assert.equal(stageEl.style.left, '422px', 'must auto-rebind left to bottom chat composer (422px) without window.resize');
+  assert.equal(stageEl.style.top, '682px', 'must auto-rebind top to 682px (852 - 176 + 6) without window.resize');
+  assert.equal(stageEl.style.width, '595px', 'must auto-rebind width to 595px without window.resize');
+
+  // 3. SPA route change immediately invalidates lastValidAnchorRect instead of holding stale rect!
+  mode = 'empty';
+  windowObj.location.href = 'vscode-file://vscode-app/chat/conv-2';
+  simNow += 240;
+  tickRaf(simNow);
+  assert.equal(stageEl.style.width, '680px', 'SPA route change with no composer must release stale 595px hold to fallback immediately');
+
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v15.4 Hot-Reload State Carry preserves pet x/facing/theme and teardown deletes carry key', () => {
+  const { windowObj, document, tickRaf } = makeMockDom();
+  windowObj.innerWidth = 1440;
+  windowObj.innerHeight = 900;
+
+  const composer = document.createElement('div');
+  composer.setAttribute('data-testid', 'agent-input-box');
+  composer.getBoundingClientRect = () => ({ left: 320, top: 760, width: 760, height: 80, bottom: 840, right: 1080 });
+  document.body.appendChild(composer);
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet1 = windowObj[KIT_NAMESPACE].pet;
+
+  // Move Big Slime far right from default x=180 via pointer drag to x ~= 420
+  const petHit = document.getElementById('agy-ui-kit-pet-hit');
+  const t0 = performance.now();
+  petHit.dispatchEvent('pointerdown', { button: 0, clientX: 10 + 180, clientY: 20 + 150, pointerId: 7, ts: t0 });
+  windowObj.dispatchEvent('pointermove', { clientX: 10 + 420, clientY: 20 + 150, pointerId: 7, ts: t0 + 120 });
+  windowObj.dispatchEvent('pointerup', { pointerId: 7, ts: t0 + 260 });
+  let simNow = t0 + 280;
+  for (let i = 0; i < 10; i++) { simNow += 20; tickRaf(simNow); }
+
+  pet1.setFacing('left');
+  pet1.syncHostModel({ modelName: 'gemini-4-neon-xhigh', isMaxTier: true });
+  pet1.toggleModelStarlightColor();
+  const before = pet1.getState();
+  assert.ok(before.x > 360, `expected Big Slime moved near x=420 before hot-reload (got ${before.x})`);
+  assert.equal(before.facing, -1);
+  assert.equal(before.colorOverrideMode, 'starlight');
+  assert.equal(before.slimeTheme, 'starlight');
+  assert.equal(before.maxTierHalo, true);
+
+  // Re-run assemblePayload (hot-reload!) -> MUST carry x, facing, slimeTheme, colorOverrideMode, maxTierHalo (NEVER reset to x=180!)
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet2 = windowObj[KIT_NAMESPACE].pet;
+  const after = pet2.getState();
+  assert.ok(
+    Math.abs(after.x - before.x) < 1,
+    `hot-reload must carry state.x (${before.x}) instead of resetting to 180 (got ${after.x})`
+  );
+  assert.equal(after.facing, before.facing, 'hot-reload must preserve facing');
+  assert.equal(after.slimeTheme, before.slimeTheme, 'hot-reload must preserve slimeTheme');
+  assert.equal(after.colorOverrideMode, before.colorOverrideMode, 'hot-reload must preserve colorOverrideMode');
+  assert.equal(after.maxTierHalo, true, 'hot-reload must preserve maxTierHalo');
+  assert.equal(windowObj.__agyUiKitCarry, undefined, '__agyUiKitCarry must be consumed & deleted on mount');
+
+  // Teardown must also cleanly delete any lingering __agyUiKitCarry
+  windowObj.__agyUiKitCarry = { x: 420, ts: Date.now() };
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+  assert.equal(windowObj.__agyUiKitCarry, undefined, 'buildTeardownExpression() must delete window.__agyUiKitCarry');
+});
+
+test('v16 Multi-Window Conversation Isolation in BridgeDaemon & readDomConversationId', async () => {
+  // 1. Strict pathname-only conversationId extraction (never leaks ?project= or side_question__ query UUIDs!)
+  assert.equal(
+    extractConversationIdFromUrl('vscode-file://vscode-app/c/conv-window-a?project=11111111-2222-3333-4444-555555555555'),
+    'conv-window-a'
+  );
+  assert.equal(
+    extractConversationIdFromUrl('vscode-file://vscode-app/?project=11111111-2222-3333-4444-555555555555&tab=side_question__aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'),
+    ''
+  );
+
+  // 2. Two isolated conversations on disk: conv-window-a (worker-A active) & conv-window-b (worker-B active)
+  const tmpBrain = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-v16-multiwin-'));
+  try {
+    const mkConv = (cid, workerId, workerName) => {
+      const logs = path.join(tmpBrain, cid, '.system_generated', 'logs');
+      const sw = path.join(tmpBrain, cid, '.system_generated', 'swarm');
+      fs.mkdirSync(logs, { recursive: true });
+      fs.mkdirSync(sw, { recursive: true });
+      fs.writeFileSync(
+        path.join(logs, 'transcript.jsonl'),
+        JSON.stringify({ type: 'PLANNER_RESPONSE', model: 'gemini-4-neon', status: 'DONE', created_at: new Date().toISOString() }) + '\n'
+      );
+      fs.writeFileSync(
+        path.join(sw, 'members.json'),
+        JSON.stringify({
+          members: {
+            coordinator: { role: 'coordinator', conversation_id: cid, wake_mode: 'working' },
+            [workerName]: {
+              role: 'worker',
+              conversation_id: workerId,
+              applied_model: 'gemini-4-hydrogen',
+              wake_mode: 'working',
+              killed: false,
+            },
+          },
+        })
+      );
+    };
+    mkConv('conv-window-a', 'worker-A', 'stack-dev');
+    mkConv('conv-window-b', 'worker-B', 'verifier');
+
+    // Direct watcher check: allowFallbackLatest: false with empty activeConversationId returns ZERO subagents!
+    const emptySnap = readAgyHostSnapshot({ brainDir: tmpBrain, activeConversationId: '', allowFallbackLatest: false });
+    assert.equal(emptySnap.conversationId, '');
+    assert.deepEqual(emptySnap.subagents, []);
+
+    const daemon = new BridgeDaemon({ rootDir: ROOT_DIR, brainDir: tmpBrain, watchFiles: false, logger: () => {} });
+    daemon.running = true;
+
+    const makeWinEntry = (id, url) => {
+      const pushed = [];
+      return {
+        id,
+        title: id,
+        mainFrameId: 'MAIN',
+        contexts: new Map([[1, { frameId: 'MAIN', isDefault: true }]]),
+        hash: 'abc',
+        conversationId: extractConversationIdFromUrl(url),
+        lastHostSnapshotJson: '',
+        pushed,
+        conn: {
+          closed: false,
+          close() { this.closed = true; },
+          async evaluate(expr) {
+            const m = typeof expr === 'string' ? expr.match(/receiveHostState\?\.\((.*)\);void 0$/) : null;
+            if (m) pushed.push(JSON.parse(m[1]));
+          },
+        },
+      };
+    };
+
+    const winA = makeWinEntry('win-A', 'vscode-file://vscode-app/c/conv-window-a');
+    const winB = makeWinEntry('win-B', 'vscode-file://vscode-app/?project=11111111-2222-3333-4444-555555555555');
+    daemon.sessions.set(winA.id, winA);
+    daemon.sessions.set(winB.id, winB);
+
+    await daemon.pollHostState();
+    assert.equal(winA.pushed.length, 1);
+    assert.equal(winA.pushed[0].conversationId, 'conv-window-a');
+    assert.deepEqual(winA.pushed[0].subagents.map((s) => s.id), ['worker-A']);
+
+    assert.equal(winB.pushed.length, 1);
+    assert.equal(winB.pushed[0].conversationId, '');
+    assert.deepEqual(winB.pushed[0].subagents, [], 'New Conversation window must NEVER borrow subagents from another window!');
+
+    // Switching winB to conv-window-b must ONLY update winB — winA stays completely untouched!
+    await daemon.handleBindingCall(
+      winB,
+      JSON.stringify({ id: 1, action: 'set-active-conversation', payload: { conversationId: 'conv-window-b' } }),
+      1
+    );
+    assert.equal(winB.conversationId, 'conv-window-b');
+    assert.equal(winA.conversationId, 'conv-window-a', 'winB switch must NEVER overwrite winA conversationId');
+    assert.equal(winA.pushed.length, 1, 'winB switch must NOT trigger spurious push on winA');
+    assert.equal(winB.pushed.length, 2);
+    assert.equal(winB.pushed[1].conversationId, 'conv-window-b');
+    assert.deepEqual(winB.pushed[1].subagents.map((s) => s.id), ['worker-B']);
+
+    // Switching winB to empty "" (New Conversation) clears winB to [] while keeping winA on conv-window-a!
+    await daemon.handleBindingCall(
+      winB,
+      JSON.stringify({ id: 2, action: 'set-active-conversation', payload: { conversationId: '' } }),
+      1
+    );
+    assert.equal(winB.conversationId, '');
+    assert.deepEqual(winB.pushed[2].subagents, []);
+    assert.equal(winA.conversationId, 'conv-window-a');
+    daemon.running = false;
+  } finally {
+    fs.rmSync(tmpBrain, { recursive: true, force: true });
+  }
+
+  // 3. Runtime readDomConversationId sends "" (NOT ?project= or side_question__ UUID!) on New Conversation page
+  const { windowObj } = makeMockDom();
+  const sentRpc = [];
+  windowObj.__agyUiKitBridge = (raw) => sentRpc.push(JSON.parse(raw));
+  windowObj.location = {
+    pathname: '/',
+    href: 'vscode-file://vscode-app/?project=11111111-2222-3333-4444-555555555555&tab=side_question__aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
+  };
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const convMsgs = sentRpc.filter((m) => m.action === 'set-active-conversation');
+  assert.equal(convMsgs.length, 1, 'runtime must report empty conversationId "" on New Conversation page');
+  assert.equal(convMsgs[0].payload.conversationId, '', 'must NEVER extract ?project= or side_question__ UUID as conversationId');
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v16 Silent Re-Hydration on Conversation Switch vs Intra-Conversation Split & Eat-Recall', () => {
+  const { windowObj, tickRaf } = makeMockDom();
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+
+  let simNow = performance.now();
+  // Manual user subagent must stay untouched across all host conversation switches!
+  pet.spawnSubagent({ id: 'manual-keep', label: 'Manual', theme: 'starlight', status: 'idle', hostManaged: false, startMs: simNow });
+
+  // 1. Initial hydration on conv-A: silent spawn of worker-A (no split burst, no eatRecall)
+  pet.syncHostState({
+    conversationId: 'conv-A',
+    modelName: 'gemini-4-neon',
+    subagents: [{ id: 'worker-A', label: 'worker-A', theme: 'hydrogen', active: true }],
+  });
+  assert.equal(pet.getState().hostConversationId, 'conv-A');
+  assert.equal(pet.getState().eatRecall, null);
+  assert.notEqual(pet.getState().moduleKey, 'big_slime_split');
+  assert.deepEqual([...pet.listSubagents().map((s) => s.id)].sort(), ['manual-keep', 'worker-A']);
+
+  // 2. Intra-conversation new worker in SAME conv-A -> MUST fire real splitBabySlime!
+  pet.syncHostState({
+    conversationId: 'conv-A',
+    modelName: 'gemini-4-neon',
+    subagents: [
+      { id: 'worker-A', label: 'worker-A', theme: 'hydrogen', active: true },
+      { id: 'worker-A2', label: 'worker-A2', theme: 'carbon', active: true },
+    ],
+  });
+  assert.equal(pet.getState().moduleKey, 'big_slime_split', 'intra-conversation new active worker must fire real split animation');
+  for (let i = 0; i < 60; i++) { simNow += 25; tickRaf(simNow); }
+
+  // 3. Switch to conv-B -> SILENT RE-HYDRATION (ZERO eatRecall, ZERO big_slime_split!)
+  pet.syncHostState({
+    conversationId: 'conv-B',
+    modelName: 'gemini-4-hydrogen',
+    subagents: [{ id: 'worker-B', label: 'worker-B', theme: 'neon', active: true }],
+  });
+  assert.equal(pet.getState().hostConversationId, 'conv-B');
+  assert.equal(pet.getState().eatRecall, null, 'conversation switch conv-A -> conv-B must NEVER trigger false eatRecall');
+  assert.notEqual(pet.getState().moduleKey, 'big_slime_split', 'conversation switch must NEVER trigger false split');
+  assert.deepEqual([...pet.listSubagents().map((s) => s.id)].sort(), ['manual-keep', 'worker-B']);
+
+  // 4. Switch to "" (New Conversation) -> SILENT RE-HYDRATION (removes worker-B silently, keeps manual-keep!)
+  pet.syncHostState({
+    conversationId: '',
+    modelName: '',
+    subagents: [],
+  });
+  assert.equal(pet.getState().hostConversationId, '');
+  assert.equal(pet.getState().eatRecall, null, 'switching to New Conversation must NEVER trigger false eatRecall');
+  assert.deepEqual([...pet.listSubagents().map((s) => s.id)], ['manual-keep']);
+
+  // 5. Switch to conv-C with worker-C active, then worker-C finishes in SAME conv-C -> MUST trigger real eatRecall!
+  pet.syncHostState({
+    conversationId: 'conv-C',
+    subagents: [{ id: 'worker-C', label: 'worker-C', theme: 'hydrogen', active: true }],
+  });
+  assert.equal(pet.getState().eatRecall, null);
+  pet.syncHostState({
+    conversationId: 'conv-C',
+    subagents: [{ id: 'worker-C', label: 'worker-C', theme: 'hydrogen', active: false }],
+  });
+  assert.ok(pet.getState().eatRecall, 'intra-conversation active -> inactive must trigger real eatRecall');
+  assert.equal(pet.getState().eatRecall.currentId, 'worker-C');
+
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v16 5-Beat Natural Eat-Recall (converge -> windup -> pounce -> crush_eat -> burp) & Wide Belly-Melt', () => {
+  const { windowObj, tickRaf, getArcCallCount } = makeMockDom();
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+
+  let simNow = performance.now();
+  const bigX = pet.getState().x;
+  const subX = bigX + 220 < 600 ? bigX + 220 : bigX - 220;
+  pet.spawnSubagent({ id: 'snack-5b', label: 'Snack5', theme: 'hydrogen', x: subX, status: 'idle', startMs: simNow });
+  for (let i = 0; i < 6; i++) { simNow += 16; tickRaf(simNow); }
+
+  assert.equal(pet.dismissSubagent('snack-5b', { startMs: simNow }), true);
+  const phases = [];
+  let windupMaxScaleX = 1;
+  let windupMinScaleY = 1;
+  let pounceEarlyNonShock = false;
+  let pounceLateShock = false;
+  let pounceStartTs = -1;
+  let maxBellyMeltScaleX = 1;
+  let minBellyMeltScaleY = 1;
+
+  for (let i = 0; i < 320 && (pet.getState().subagentCount > 0 || pet.getState().eatRecall); i++) {
+    const st = pet.getState();
+    const ph = st.eatRecall?.phase;
+    if (ph && phases[phases.length - 1] !== ph) {
+      phases.push(ph);
+      if (ph === 'pounce') pounceStartTs = simNow;
+    }
+    const sub = st.subagents.find((s) => s.id === 'snack-5b');
+    if (ph === 'windup') {
+      if (st.duoTransforms.scaleX > windupMaxScaleX) windupMaxScaleX = st.duoTransforms.scaleX;
+      if (st.duoTransforms.scaleY < windupMinScaleY) windupMinScaleY = st.duoTransforms.scaleY;
+    } else if (ph === 'pounce' && sub) {
+      const pEl = (simNow - pounceStartTs) / 1000;
+      if (pEl < 0.14 && sub.moduleKey !== 'slime_shock') pounceEarlyNonShock = true;
+      if (pEl > 0.21 && sub.moduleKey === 'slime_shock') pounceLateShock = true;
+    } else if (ph === 'crush_eat' && sub) {
+      if (sub.eatScaleX > maxBellyMeltScaleX) maxBellyMeltScaleX = sub.eatScaleX;
+      if (sub.eatScaleY < minBellyMeltScaleY) minBellyMeltScaleY = sub.eatScaleY;
+    }
+    simNow += 16;
+    tickRaf(simNow);
+  }
+
+  assert.deepEqual(phases, ['converge', 'windup', 'pounce', 'crush_eat', 'burp'], 'must execute all 5 eat-recall beats in order');
+  assert.ok(windupMaxScaleX >= 1.14 && windupMinScaleY <= 0.86, `windup must perform juicy crouch-squish (got ${windupMaxScaleX} / ${windupMinScaleY})`);
+  assert.equal(pounceEarlyNonShock, true, 'mini-slime must NOT shock prematurely at start of pounce');
+  assert.equal(pounceLateShock, true, 'mini-slime must flash startled M07 during final 45% of pounce');
+  assert.ok(maxBellyMeltScaleX >= 1.15, `crush_eat Beat 2 must melt mini-slime WIDE (eatScaleX > 1, got ${maxBellyMeltScaleX})`);
+  assert.ok(minBellyMeltScaleY <= 0.25, `crush_eat Beat 2 must flatten mini-slime into belly (eatScaleY -> 0, got ${minBellyMeltScaleY})`);
+  assert.equal(pet.getState().subagentCount, 0);
+  assert.equal(pet.getState().eatRecall, null);
+  assert.equal(getArcCallCount(), 0);
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v16 60fps Cross-Module Blend, Transform Smoother, 3x Retina DPR & Anti-Welcome-Heading Anchor', () => {
+  const { windowObj, document, tickRaf, getArcCallCount } = makeMockDom();
+  windowObj.innerWidth = 1440;
+  windowObj.innerHeight = 970;
+  windowObj.devicePixelRatio = 3;
+
+  // Transparent welcome wrapper containing a "What would you like to build?" heading above the rounded composer card!
+  const welcomeWrap = document.createElement('div');
+  welcomeWrap.getBoundingClientRect = () => ({ left: 340, top: 220, width: 760, height: 220, bottom: 440, right: 1100 });
+  document.body.appendChild(welcomeWrap);
+
+  const composerCard = document.createElement('div');
+  composerCard.style.borderRadius = '16px';
+  composerCard.style.border = '1px solid rgba(255,255,255,0.16)';
+  composerCard.getBoundingClientRect = () => ({ left: 340, top: 328, width: 760, height: 112, bottom: 440, right: 1100 });
+  welcomeWrap.appendChild(composerCard);
+
+  const input = document.createElement('div');
+  input.setAttribute('contenteditable', 'true');
+  input.setAttribute('aria-label', 'Ask anything');
+  input.getBoundingClientRect = () => ({ left: 360, top: 340, width: 720, height: 40, bottom: 380, right: 1080 });
+  composerCard.appendChild(input);
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+  const stageEl = document.getElementById('agy-ui-kit-pet-stage');
+  const petCanvas = document.getElementById('agy-ui-kit-pet-canvas');
+
+  // 1. Must anchor to composerCard (top: 328 -> 158px), NEVER climbing into welcomeWrap (top: 220 -> 50px)!
+  assert.equal(stageEl.style.top, '158px', 'must lock onto rounded composer card, NOT transparent welcome heading wrapper');
+  assert.equal(stageEl.style.width, '760px');
+
+  // 2. 3x Retina DPR canvas backing resolution
+  let simNow = performance.now();
+  for (let i = 0; i < 4; i++) { simNow += 16; tickRaf(simNow); }
+  const cssW = parseInt(petCanvas.style.width, 10);
+  assert.equal(petCanvas.width, cssW * 3, 'dpr=3 must render 3x Retina physical pixels');
+
+  // 3. Cross-module 75ms zero-dip blend on BOTH Big Slime and Mini-Slime + critically-damped transform smoother
+  pet.play('slime_hop', { manual: true, startMs: simNow });
+  simNow += 16; tickRaf(simNow);
+  pet.play('slime_idle', { manual: true, startMs: simNow });
+  simNow += 16; tickRaf(simNow);
+  assert.equal(pet.getState().crossFadeActive, true, 'Big Slime switching slime_hop -> slime_idle must activate 75ms cross-module blend');
+  simNow += 85; tickRaf(simNow);
+  assert.equal(pet.getState().crossFadeActive, false, 'cross-module blend must finish cleanly after 75ms');
+
+  pet.spawnSubagent({ id: 'blend-sub', label: 'Smooth', x: 300, status: 'working', startMs: simNow });
+  simNow += 16; tickRaf(simNow);
+  pet.updateSubagent('blend-sub', { status: 'idle' });
+  simNow += 16; tickRaf(simNow);
+  const subMid = pet.listSubagents().find((s) => s.id === 'blend-sub');
+  assert.equal(subMid.crossFadeActive, true, 'Mini-Slime switching slime_hop -> slime_idle must activate cross-module blend');
+  assert.ok(Number.isFinite(subMid.smoothScaleX) && subMid.smoothScaleX > 0.5 && subMid.smoothScaleX < 1.5);
+
+  assert.equal(getArcCallCount(), 0);
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v16 Clean Production Right-Click Menu (enableTestMenu: false vs true)', () => {
+  const { windowObj, document } = makeMockDom();
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+  const petHit = document.getElementById('agy-ui-kit-pet-hit');
+
+  const collectTexts = (node) => {
+    const out = [];
+    if (node.textContent) out.push(node.textContent);
+    for (const c of node.children || []) out.push(...collectTexts(c));
+    return out;
+  };
+
+  // 1. Default live AGY production config: enableTestMenu === false
+  assert.equal(pet.getState().enableTestMenu, false, 'default config must set enableTestMenu === false');
+  petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 240, clientY: 320 });
+  const prodMenu = document.getElementById('agy-ui-kit-pet-menu');
+  assert.ok(prodMenu, 'production menu must open');
+  const prodTexts = collectTexts(prodMenu);
+  assert.equal(prodTexts.some((t) => t.includes('星光/模型色')), true, 'production menu must include Starlight/Model toggle');
+  assert.equal(prodTexts.some((t) => t.includes('安静 / 活泼')), true, 'production menu must include calm/active toggle');
+  assert.equal(prodTexts.some((t) => t.includes('昼夜摆件')), true, 'production menu must include habitat prop toggle');
+  assert.equal(prodTexts.some((t) => t.includes('随机彩蛋')), true, 'production menu must include random egg');
+  assert.equal(prodTexts.some((t) => t.includes('大小互动')), true, 'production menu must include duo interaction');
+  for (const hidden of ['分裂子代理', '叠叠乐 +1', '大压小', '拆散叠叠乐', '吃掉收回', 'M01', 'M19']) {
+    assert.equal(prodTexts.some((t) => t.includes(hidden)), false, `production menu must hide dev trigger "${hidden}"`);
+  }
+  prodMenu.remove();
+
+  // 2. Preview / dev mode: enableTestMenu === true restores full developer menu
+  pet.update({ pet: { enableTestMenu: true } });
+  assert.equal(pet.getState().enableTestMenu, true);
+  petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 240, clientY: 320 });
+  const devMenu = document.getElementById('agy-ui-kit-pet-menu');
+  const devTexts = collectTexts(devMenu);
+  for (const visible of ['分裂子代理', '叠叠乐 +1', '大压小', '拆散叠叠乐', 'M19']) {
+    assert.equal(devTexts.some((t) => t.includes(visible)), true, `dev menu must include "${visible}"`);
+  }
+  devMenu.remove();
+
   vm.runInNewContext(buildTeardownExpression(), windowObj);
 });

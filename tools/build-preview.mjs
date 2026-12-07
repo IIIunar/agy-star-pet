@@ -167,8 +167,8 @@ const html = `<!DOCTYPE html>
   <div class="wrap">
     <header class="hdr">
       <div>
-        <h1>✦ 星灵大史莱姆 (Big F3) · AGY 实时联动审阅台 v15（王冠升阶 · 星速残影 +18% · 双向奔赴吃掉 · 无限叠叠乐）</h1>
-        <div class="sub">离线单文件版（运行与 AGY 内完全相同的真实桌宠引擎） · 默认大史莱姆常驻、双击切星光/模型色、XHigh 动静结合（棱镜星冠升阶 + 呼吸星辉轮廓 + 移动星速残影与 +18% 轻快手感）、子代理开工分裂与交付双向奔赴大压小吃掉</div>
+        <h1>✦ 星灵大史莱姆 (Big F3) · AGY 实时联动审阅台 v16（256px Retina HD · 60fps 丝滑跨模组融合 · 5段自然吃掉 · 多窗严格隔离）</h1>
+        <div class="sub">离线单文件版（运行与 AGY 内完全相同的真实桌宠引擎） · 256×256 Retina 超采画质、60fps 跨模组零暗闪融合与弹簧平滑、默认大史莱姆常驻、双击切星光/模型色、XHigh 棱镜星冠升阶与 +18% 星速残影、子代理开工分裂与5段自然吃掉</div>
       </div>
       <div class="toolbar">
         <button id="btn-theme" class="btn">切换深 / 浅背景</button>
@@ -242,7 +242,7 @@ const html = `<!DOCTYPE html>
 
     <!-- 19-Action Simultaneous Animation Wall -->
     <section class="wall-hdr">
-      <h2>19 套核心动作模组 + 4 款摆件，共 116 帧（128px 高清 · 三形态 · 贴头皇冠 · M19 叠叠乐 · 持久化子代理）</h2>
+      <h2>19 套核心动作模组 + 4 款摆件，共 116 帧（256px Retina HD · 三形态 · 贴头皇冠 · M19 叠叠乐 · 持久化子代理）</h2>
       <div class="toolbar">
         <button id="btn-smooth" class="btn primary">60fps 弹簧微动：开</button>
         <button id="btn-pause" class="btn">暂停 / 播放</button>
@@ -297,6 +297,7 @@ ${engineRaw}
             enabled: true,
             initialForm: 'big_slime',
             enableCatgirl: false,
+            enableTestMenu: true,
             displaySize: 84,
             slimeScale: 0.80,
             bigSlimeScale: 1.32,
@@ -614,8 +615,8 @@ ${engineRaw}
         img.onerror = reject;
       });
 
-      const CELL = ATLAS.meta.cellSize || 128;
-      const WALL_DPR = Math.min(window.devicePixelRatio || 1, 2);
+      const CELL = ATLAS.meta.cellSize || 256;
+      const WALL_DPR = Math.min(window.devicePixelRatio || 1, 3);
       const DIRECTIONAL_KEYS = new Set([
         'slime_hop',
         'slime_drag',
@@ -757,7 +758,7 @@ ${engineRaw}
 
       // 4. Build 36-Easter-Egg Interactive Showcase Wall (E01-E36)
       let eggsImg = null;
-      const EGG_CELL = EGGS_ATLAS?.meta?.cellSize || 128;
+      const EGG_CELL = EGGS_ATLAS?.meta?.cellSize || 256;
       const eggGrid = document.getElementById('egg-grid');
       const eggsSection = document.getElementById('eggs-section');
       const CAT_LABELS = { cozy: '慵懒治愈', food: '吃货甜点', cosmic: '星空魔法', playful: '摸鱼整活' };
@@ -827,7 +828,7 @@ ${engineRaw}
 
           const meta = document.createElement('div');
           meta.className = 'card-meta';
-          meta.textContent = (ANIM_LABELS[egg.anim] || '60fps微动') + ' · 128px HD';
+          meta.textContent = (ANIM_LABELS[egg.anim] || '60fps微动') + ' · ' + EGG_CELL + 'px HD';
 
           const actions = document.createElement('div');
           actions.className = 'card-actions';

@@ -4,11 +4,12 @@
   "compactDensity": false,
   "showStatusPill": false,
   "enableMenuHelper": false,
-  "pollIntervalMs": 3000,
+  "pollIntervalMs": 1500,
   "pet": {
     "enabled": true,
     "initialForm": "big_slime",
     "enableCatgirl": false,
+    "enableTestMenu": false,
     "displaySize": 84,
     "slimeScale": 0.80,
     "bigSlimeScale": 1.32,

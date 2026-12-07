@@ -19,9 +19,23 @@ const DEFAULT_ROOT = path.resolve(__dirname, '..', '..');
 
 const MAX_BINDING_PAYLOAD_BYTES = 16384;
 
+export function extractConversationIdFromUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  let pathname = '';
+  try {
+    pathname = new URL(rawUrl).pathname || '';
+  } catch {
+    pathname = rawUrl.split(/[?#]/)[0] || '';
+  }
+  const m = pathname.match(/\/c\/([a-zA-Z0-9._-]{6,128})/);
+  if (!m || !m[1] || m[1].includes('..')) return '';
+  return m[1];
+}
+
 export class BridgeDaemon {
   constructor({
     rootDir = DEFAULT_ROOT,
+    brainDir = null,
     port = null,
     pollIntervalMs = null,
     watchFiles = true,
@@ -29,24 +43,23 @@ export class BridgeDaemon {
     logger = (msg) => console.log(`[agy-ui-kit] ${msg}`),
   } = {}) {
     this.rootDir = path.resolve(rootDir);
+    this.brainDir = brainDir ? path.resolve(brainDir) : null;
     this.overridePort = port;
     this.watchFiles = watchFiles;
     this.cleanOnExit = cleanOnExit;
     this.log = logger;
 
     const cfg = readProjectConfig(this.rootDir);
-    this.pollIntervalMs = Math.max(500, Number(pollIntervalMs || cfg.pollIntervalMs || 3000));
+    this.pollIntervalMs = Math.max(500, Number(pollIntervalMs || cfg.pollIntervalMs || 1500));
     this.pidFile = path.join(this.rootDir, 'sidecars', 'bridge', '.daemon.pid');
 
     this.running = false;
-    this.sessions = new Map(); // targetId -> { conn, mainFrameId, contexts, hash }
+    this.sessions = new Map(); // targetId -> { id, title, conn, mainFrameId, contexts, hash, conversationId, lastHostSnapshotJson }
     this.watchers = [];
     this.pollTimer = null;
     this.hostPollTimer = null;
     this.reloadTimer = null;
     this.lastPayload = null;
-    this.activeConversationId = null;
-    this.lastHostSnapshotJson = '';
   }
 
   acquirePidLock() {
@@ -92,6 +105,8 @@ export class BridgeDaemon {
       mainFrameId: null,
       contexts: new Map(),
       hash: null,
+      conversationId: extractConversationIdFromUrl(target.url || ''),
+      lastHostSnapshotJson: '',
     };
     this.sessions.set(target.id, entry);
 
@@ -119,6 +134,14 @@ export class BridgeDaemon {
     conn.on('Page.frameNavigated', (params) => {
       if (params?.frame && !params.frame.parentId) {
         entry.mainFrameId = params.frame.id;
+        if (typeof params.frame.url === 'string' && params.frame.url) {
+          const nextCid = extractConversationIdFromUrl(params.frame.url);
+          if (nextCid !== entry.conversationId) {
+            entry.conversationId = nextCid;
+            entry.lastHostSnapshotJson = '';
+            void this.pushHostStateToEntry(entry, true);
+          }
+        }
       }
     });
     conn.on('Page.loadEventFired', () => {
@@ -161,7 +184,8 @@ export class BridgeDaemon {
         return { alive: Boolean(kit && stage), hash: kit?.meta?.hash || null };
       })()`;
       const res = await entry.conn.evaluate(expr, { returnByValue: true });
-      const val = res?.result?.value;
+      // CdpConnection.evaluate({ returnByValue: true }) already unwraps res.result.value; support both unwrapped & raw CDP shapes!
+      const val = res && typeof res === 'object' && 'alive' in res ? res : res?.result?.value;
       return {
         alive: Boolean(val && val.alive),
         hash: typeof val?.hash === 'string' ? val.hash : null,
@@ -184,13 +208,23 @@ export class BridgeDaemon {
     }
   }
 
+  readSnapshotForEntry(entry) {
+    const cid = typeof entry?.conversationId === 'string' ? entry.conversationId : '';
+    const opts = {
+      activeConversationId: cid,
+      allowFallbackLatest: false,
+    };
+    if (this.brainDir) opts.brainDir = this.brainDir;
+    return readAgyHostSnapshot(opts);
+  }
+
   async pushHostStateToEntry(entry, forceFresh = false) {
     if (!entry || entry.conn.closed) return;
-    let json = this.lastHostSnapshotJson;
+    let json = entry.lastHostSnapshotJson || '';
     if (forceFresh || !json) {
-      const snap = readAgyHostSnapshot({ activeConversationId: this.activeConversationId });
+      const snap = this.readSnapshotForEntry(entry);
       json = JSON.stringify(snap);
-      this.lastHostSnapshotJson = json;
+      entry.lastHostSnapshotJson = json;
     }
     const expr = `window[${JSON.stringify(KIT_NAMESPACE)}]?.receiveHostState?.(${json});void 0`;
     await entry.conn.evaluate(expr, { returnByValue: false }).catch(() => {});
@@ -198,20 +232,19 @@ export class BridgeDaemon {
 
   async pollHostState() {
     if (!this.running || this.sessions.size === 0) return;
-    let snap;
-    try {
-      snap = readAgyHostSnapshot({ activeConversationId: this.activeConversationId });
-    } catch {
-      return;
-    }
-    const json = JSON.stringify(snap);
-    if (json === this.lastHostSnapshotJson) return;
-    this.lastHostSnapshotJson = json;
-    const expr = `window[${JSON.stringify(KIT_NAMESPACE)}]?.receiveHostState?.(${json});void 0`;
     for (const entry of this.sessions.values()) {
-      if (!entry.conn.closed) {
-        await entry.conn.evaluate(expr, { returnByValue: false }).catch(() => {});
+      if (!entry || entry.conn.closed) continue;
+      let snap;
+      try {
+        snap = this.readSnapshotForEntry(entry);
+      } catch {
+        continue;
       }
+      const json = JSON.stringify(snap);
+      if (json === entry.lastHostSnapshotJson) continue;
+      entry.lastHostSnapshotJson = json;
+      const expr = `window[${JSON.stringify(KIT_NAMESPACE)}]?.receiveHostState?.(${json});void 0`;
+      await entry.conn.evaluate(expr, { returnByValue: false }).catch(() => {});
     }
   }
 
@@ -249,13 +282,15 @@ export class BridgeDaemon {
       result = { ok: true, config: next };
     } else if (msg?.action === 'set-active-conversation' && msg.payload && typeof msg.payload === 'object') {
       const rawCid = typeof msg.payload.conversationId === 'string' ? msg.payload.conversationId.trim() : '';
-      if (rawCid && /^[a-zA-Z0-9._-]{3,128}$/.test(rawCid) && !rawCid.includes('..')) {
-        if (this.activeConversationId !== rawCid) {
-          this.activeConversationId = rawCid;
-          this.lastHostSnapshotJson = '';
-          void this.pollHostState();
+      const isEmpty = rawCid === '';
+      const isValidId = !isEmpty && /^[a-zA-Z0-9._-]{3,128}$/.test(rawCid) && !rawCid.includes('..');
+      if (isEmpty || isValidId) {
+        if (entry.conversationId !== rawCid) {
+          entry.conversationId = rawCid;
+          entry.lastHostSnapshotJson = '';
+          await this.pushHostStateToEntry(entry, true);
         }
-        result = { ok: true, conversationId: this.activeConversationId };
+        result = { ok: true, conversationId: entry.conversationId };
       } else {
         result = { ok: false, error: 'invalid_conversation_id' };
       }
@@ -267,14 +302,14 @@ export class BridgeDaemon {
     }
   }
 
-  async tick() {
+  async tick({ discoverPortFn = discoverDebugPort, listTargetsFn = listCdpTargets } = {}) {
     if (!this.running) return;
-    const { port } = discoverDebugPort({ port: this.overridePort });
+    const { port } = discoverPortFn({ port: this.overridePort });
     if (!port) return;
 
     let targets;
     try {
-      targets = await listCdpTargets(port, { onlyEligible: true });
+      targets = await listTargetsFn(port, { onlyEligible: true });
     } catch {
       return;
     }

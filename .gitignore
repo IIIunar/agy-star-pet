@@ -2,6 +2,9 @@
 config/local.json
 sidecars/bridge/.daemon.pid
 
+# Generated local preview / test windows (rebuilt locally via `npm run build:preview`)
+preview/
+
 # OS & editor artifacts
 .DS_Store
 Thumbs.db
