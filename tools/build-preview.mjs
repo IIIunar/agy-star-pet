@@ -167,13 +167,13 @@ const html = `<!DOCTYPE html>
   <div class="wrap">
     <header class="hdr">
       <div>
-        <h1>✦ 星灵大史莱姆 (Big F3) · AGY 实时联动审阅台 v16（256px Retina HD · 60fps 丝滑跨模组融合 · 5段自然吃掉 · 多窗严格隔离）</h1>
-        <div class="sub">离线单文件版（运行与 AGY 内完全相同的真实桌宠引擎） · 256×256 Retina 超采画质、60fps 跨模组零暗闪融合与弹簧平滑、默认大史莱姆常驻、双击切星光/模型色、XHigh 棱镜星冠升阶与 +18% 星速残影、子代理开工分裂与5段自然吃掉</div>
+        <h1>✦ 星灵大史莱姆 (Big F3) · AGY 实时联动审阅台 v2.2（256px Retina HD · 活泼随机彩蛋与互动 · 完整测试菜单 · 5段自然吃掉）</h1>
+        <div class="sub">离线测试版审阅台（保留完整右键测试菜单与全量调试按钮） · 正式版默认活泼自动随机触发大小互动与 36 款彩蛋，右键等同左键无特殊菜单 · 256×256 Retina 超采画质与 60fps 跨模组丝滑融合</div>
       </div>
       <div class="toolbar">
         <button id="btn-theme" class="btn">切换深 / 浅背景</button>
         <button id="btn-star-ring" class="btn" type="button">👑 最高档位超频：关</button>
-        <button id="btn-calm" class="btn primary" type="button">性格：安静</button>
+        <button id="btn-calm" class="btn" type="button">性格：活泼</button>
         <button id="btn-facing" class="btn" type="button">朝向：→ 朝右</button>
         <button id="btn-prop" class="btn">昼夜摆件：开</button>
         <label class="toolbar">
@@ -287,7 +287,7 @@ ${engineRaw}
       })();
 
       const pet = createPetEngine({
-        meta: { version: '2.1.0', styleId: 'agy-ui-kit-style' },
+        meta: { version: '2.2.0', styleId: 'agy-ui-kit-style' },
         atlasMeta: ATLAS.meta,
         atlasDataUri: ATLAS.dataUri,
         eggsAtlas: EGGS_ATLAS,
@@ -305,7 +305,7 @@ ${engineRaw}
             slimeTheme: 'starlight',
             showHabitatProp: true,
             autoBehavior: true,
-            calmMode: true,
+            calmMode: false,
             idleSleepSec: 90,
           },
         },
@@ -351,6 +351,7 @@ ${engineRaw}
         btnCalm.textContent = isCalm ? '性格：安静' : '性格：活泼';
         btnCalm.classList.toggle('primary', isCalm);
       };
+      syncCalmBtn(pet.getState().calmMode);
       const syncFormBtns = (form) => {
         for (const [k, b] of Object.entries(formBtns)) {
           if (b) b.classList.toggle('primary', k === form);

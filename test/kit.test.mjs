@@ -574,13 +574,13 @@ test('Bundler + Runtime + 19-Action + 36-Egg Pet Engine: idempotent mount, worn 
   assert.ok(randEgg && /^E\d{2}$/.test(randEgg.id), 'playRandomEgg() must play and return a valid E01-E36 descriptor');
   pet.setForm('slime');
 
-  // Verify calmMode defaults to true and toggles cleanly via pet.setCalmMode()
-  assert.equal(pet.getState().calmMode, true, 'calmMode must default to true');
+  // Verify v2.2 calmMode defaults to false (lively active production default) and toggles cleanly via pet.setCalmMode()
+  assert.equal(pet.getState().calmMode, false, 'v2.2 calmMode must default to false (lively active mode)');
   assert.equal(typeof pet.setCalmMode, 'function', 'pet API must expose setCalmMode(bool)');
-  pet.setCalmMode(false);
-  assert.equal(pet.getState().calmMode, false, 'setCalmMode(false) must switch to lively mode');
   pet.setCalmMode(true);
-  assert.equal(pet.getState().calmMode, true, 'setCalmMode(true) must restore calm mode');
+  assert.equal(pet.getState().calmMode, true, 'setCalmMode(true) must switch to calm mode');
+  pet.setCalmMode(false);
+  assert.equal(pet.getState().calmMode, false, 'setCalmMode(false) must restore lively mode');
 
   // Verify v16 calm idle/resting modules have zero rocking (rotate === 0), whisper-soft breathing (<= 2.5%), and silky zero-dip cross-fade
   const calmSamples = [0, 80, 200, 420, 950, 1650, 2400, 3600, 4700, 5100, 6400, 7250];
@@ -1831,29 +1831,25 @@ test('v14/v15 Pure-Effect UI, Big Slime Main Form Guard, Double-Click Color Togg
   assert.equal(pet.play('M09'), false);
   assert.equal(pet.getState().form, 'big_slime');
 
-  // Right-click menu (v16 default enableTestMenu: false) hides Catgirl, D1 M08-M17 & dev test list, exposing clean everyday controls;
-  // enabling enableTestMenu: true exposes M19 while still hiding Catgirl & D1 M08-M17!
+  // v2.2 Right-click menu: production default (enableTestMenu: false) opens ZERO special menu;
+  // enabling enableTestMenu: true exposes full dev menu (M19 + Starlight/Model toggle) while still hiding Catgirl & D1 M08-M17!
   petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 200, clientY: 300 });
-  const menuNode = document.getElementById('agy-ui-kit-pet-menu');
-  assert.ok(menuNode, 'right-click must open action menu');
+  assert.equal(document.getElementById('agy-ui-kit-pet-menu'), null, 'v2.2 production right-click must NOT open any menu');
   const collectTexts = (node) => {
     const out = [];
     if (node.textContent) out.push(node.textContent);
     for (const c of node.children || []) out.push(...collectTexts(c));
     return out;
   };
-  const menuTexts = collectTexts(menuNode);
-  assert.equal(menuTexts.some((t) => t.includes('全身猫娘')), false, 'menu must hide Catgirl button when enableCatgirl === false');
-  assert.equal(menuTexts.some((t) => t === 'M09' || t === 'M08'), false, 'menu must hide D1 modules M08-M17');
-  assert.equal(menuTexts.some((t) => t.includes('星光/模型色')), true, 'menu must expose Starlight/Model color toggle');
-  assert.equal(menuTexts.some((t) => t === 'M19'), false, 'default production menu must hide M19 debug list');
-  menuNode.remove();
 
   pet.update({ pet: { enableTestMenu: true } });
   petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 200, clientY: 300 });
   const devMenuNode = document.getElementById('agy-ui-kit-pet-menu');
+  assert.ok(devMenuNode, 'test menu must open when enableTestMenu === true');
   const devMenuTexts = collectTexts(devMenuNode);
+  assert.equal(devMenuTexts.some((t) => t.includes('全身猫娘')), false, 'dev menu still hides Catgirl when enableCatgirl === false');
   assert.equal(devMenuTexts.some((t) => t === 'M09' || t === 'M08'), false, 'dev menu still hides D1 modules when enableCatgirl === false');
+  assert.equal(devMenuTexts.some((t) => t.includes('星光/模型色')), true, 'dev menu exposes Starlight/Model color toggle');
   assert.equal(devMenuTexts.some((t) => t === 'M19'), true, 'dev menu exposes M19 slime_stack');
   devMenuNode.remove();
   pet.update({ pet: { enableTestMenu: false } });
@@ -2963,11 +2959,22 @@ test('v16 60fps Cross-Module Blend, Transform Smoother, 3x Retina DPR & Anti-Wel
   vm.runInNewContext(buildTeardownExpression(), windowObj);
 });
 
-test('v16 Clean Production Right-Click Menu (enableTestMenu: false vs true)', () => {
-  const { windowObj, document } = makeMockDom();
+test('v2.2 Production Right-Click = Left-Click (Zero Special Menu), Test Menu Parity & Lively Active Default', () => {
+  // 1. Manifests & defaults check: v2.2.0, calmMode: false, enableTestMenu: false
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+  const pluginManifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'plugin.json'), 'utf8'));
+  const defaults = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'config', 'defaults.json'), 'utf8'));
+  assert.equal(pkg.version, '2.2.0', 'package.json version must be 2.2.0');
+  assert.equal(pluginManifest.version, '2.2.0', 'plugin.json version must be 2.2.0');
+  assert.equal(defaults.pet.calmMode, false, 'production default calmMode must be false (lively)');
+  assert.equal(defaults.pet.enableTestMenu, false, 'production default enableTestMenu must be false');
+
+  const { windowObj, document, tickRaf, getArcCallCount } = makeMockDom();
   const payload = assemblePayload(ROOT_DIR);
-  vm.runInNewContext(payload.expression, windowObj);
+  const ctx = vm.createContext(windowObj);
+  vm.runInContext(payload.expression, ctx);
   const pet = windowObj[KIT_NAMESPACE].pet;
+  const stageNode = document.getElementById('agy-ui-kit-pet-stage');
   const petHit = document.getElementById('agy-ui-kit-pet-hit');
 
   const collectTexts = (node) => {
@@ -2977,34 +2984,131 @@ test('v16 Clean Production Right-Click Menu (enableTestMenu: false vs true)', ()
     return out;
   };
 
-  // 1. Default live AGY production config: enableTestMenu === false
-  assert.equal(pet.getState().enableTestMenu, false, 'default config must set enableTestMenu === false');
-  petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 240, clientY: 320 });
-  const prodMenu = document.getElementById('agy-ui-kit-pet-menu');
-  assert.ok(prodMenu, 'production menu must open');
-  const prodTexts = collectTexts(prodMenu);
-  assert.equal(prodTexts.some((t) => t.includes('星光/模型色')), true, 'production menu must include Starlight/Model toggle');
-  assert.equal(prodTexts.some((t) => t.includes('安静 / 活泼')), true, 'production menu must include calm/active toggle');
-  assert.equal(prodTexts.some((t) => t.includes('昼夜摆件')), true, 'production menu must include habitat prop toggle');
-  assert.equal(prodTexts.some((t) => t.includes('随机彩蛋')), true, 'production menu must include random egg');
-  assert.equal(prodTexts.some((t) => t.includes('大小互动')), true, 'production menu must include duo interaction');
-  for (const hidden of ['分裂子代理', '叠叠乐 +1', '大压小', '拆散叠叠乐', '吃掉收回', 'M01', 'M19']) {
-    assert.equal(prodTexts.some((t) => t.includes(hidden)), false, `production menu must hide dev trigger "${hidden}"`);
-  }
-  prodMenu.remove();
+  let simNow = performance.now();
+  pet.spawnSubagent({ id: 'rc-mini', label: 'MiniRC', theme: 'hydrogen', x: 340, status: 'idle', startMs: simNow });
+  for (let i = 0; i < 4; i++) { simNow += 16; tickRaf(simNow); }
+  const subHit = (stageNode?.children || []).find(
+    (c) => c.className === 'agy-pet-subagent-hit' && c.getAttribute('data-subagent-id') === 'rc-mini'
+  );
+  assert.ok(subHit, 'subagent hitbox must exist');
 
-  // 2. Preview / dev mode: enableTestMenu === true restores full developer menu
+  // 2. Production mode (enableTestMenu === false): ZERO special menus on main OR subagent contextmenu!
+  assert.equal(pet.getState().enableTestMenu, false);
+  assert.equal(pet.getState().calmMode, false);
+  assert.equal(petHit.title.includes('右键菜单') || petHit.title.includes('测试菜单'), false, 'production main tooltip must not mention right-click menu');
+  assert.equal(subHit.title.includes('右键菜单') || subHit.title.includes('右键互动'), false, 'production subagent tooltip must not mention right-click menu');
+
+  petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 240, clientY: 320 });
+  assert.equal(document.getElementById('agy-ui-kit-pet-menu'), null, 'production contextmenu on Big Slime must NOT open any menu');
+  subHit.dispatchEvent('contextmenu', { preventDefault() {}, stopPropagation() {}, clientX: 340, clientY: 320 });
+  assert.equal(document.getElementById('agy-ui-kit-pet-menu'), null, 'production contextmenu on Mini-Slime must NOT open any menu');
+
+  // 3. Production right-click (button: 2) acts identically to left-click:
+  // 3a. Single right-click pets Big Slime -> slime_pet
+  const startPx = 10 + pet.getState().x;
+  const startPy = 20 + 176 - 20;
+  petHit.dispatchEvent('pointerdown', { button: 2, clientX: startPx, clientY: startPy, pointerId: 31, ts: 2000 });
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 31, ts: 2060 });
+  assert.equal(pet.getState().moduleKey, 'slime_pet', 'production single right-click must pet Big Slime');
+
+  // 3b. Double right-click within 340ms toggles Starlight <-> Model color!
+  pet.syncHostModel({ modelName: 'gemini-4-neon', isMaxTier: false });
+  assert.equal(pet.getState().colorOverrideMode, 'model');
+  petHit.dispatchEvent('pointerdown', { button: 2, clientX: startPx, clientY: startPy, pointerId: 32, ts: 3000 });
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 32, ts: 3040 });
+  petHit.dispatchEvent('pointerdown', { button: 2, clientX: startPx, clientY: startPy, pointerId: 33, ts: 3180 });
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 33, ts: 3220 });
+  assert.equal(pet.getState().colorOverrideMode, 'starlight', 'production double right-click must toggle Starlight <-> Model color');
+  assert.equal(pet.getState().slimeTheme, 'starlight');
+
+  // 3c. Right-drag (button: 2) lifts & throws Big Slime identically to left-drag!
+  petHit.dispatchEvent('pointerdown', { button: 2, clientX: startPx, clientY: startPy, pointerId: 34, ts: 4000 });
+  windowObj.dispatchEvent('pointermove', { clientX: startPx + 24, clientY: startPy - 18, pointerId: 34, ts: 4016 });
+  windowObj.dispatchEvent('pointermove', { clientX: startPx + 52, clientY: startPy - 36, pointerId: 34, ts: 4032 });
+  assert.equal(pet.getState().moduleKey, 'slime_drag', 'production right-drag must lift Big Slime');
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 34, ts: 4048 });
+  assert.equal(pet.getState().airPhase, 'flying', 'production right-drag release must throw Big Slime');
+  for (let i = 0; i < 140; i++) { simNow += 16; tickRaf(simNow); }
+
+  // 3d. Mini-slime right-click pets & right-drag lifts/throws cleanly!
+  const subStartPx = 10 + 340;
+  const subStartPy = 20 + 176 - 14;
+  subHit.dispatchEvent('pointerdown', { button: 2, clientX: subStartPx, clientY: subStartPy, pointerId: 41, ts: 6000 });
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 41, ts: 6050 });
+  assert.equal(
+    pet.listSubagents().find((s) => s.id === 'rc-mini')?.moduleKey,
+    'slime_pet',
+    'production single right-click on Mini-Slime must pet it'
+  );
+  subHit.dispatchEvent('pointerdown', { button: 2, clientX: subStartPx, clientY: subStartPy, pointerId: 42, ts: 6500 });
+  windowObj.dispatchEvent('pointermove', { clientX: subStartPx - 28, clientY: subStartPy - 24, pointerId: 42, ts: 6516 });
+  windowObj.dispatchEvent('pointermove', { clientX: subStartPx - 58, clientY: subStartPy - 44, pointerId: 42, ts: 6532 });
+  assert.equal(
+    pet.listSubagents().find((s) => s.id === 'rc-mini')?.moduleKey,
+    'slime_drag',
+    'production right-drag on Mini-Slime must lift it'
+  );
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 42, ts: 6548 });
+  assert.equal(
+    pet.listSubagents().find((s) => s.id === 'rc-mini')?.moduleKey,
+    'slime_bounce',
+    'production right-drag release on Mini-Slime must throw it cleanly'
+  );
+
+  // 4. Test mode (enableTestMenu === true): opens FULL main test menu AND FULL subagent test menu, and ignores button: 2 drag!
   pet.update({ pet: { enableTestMenu: true } });
   assert.equal(pet.getState().enableTestMenu, true);
+
   petHit.dispatchEvent('contextmenu', { preventDefault() {}, clientX: 240, clientY: 320 });
   const devMenu = document.getElementById('agy-ui-kit-pet-menu');
+  assert.ok(devMenu, 'test mode contextmenu on Big Slime must open full test menu');
   const devTexts = collectTexts(devMenu);
-  for (const visible of ['分裂子代理', '叠叠乐 +1', '大压小', '拆散叠叠乐', 'M19']) {
-    assert.equal(devTexts.some((t) => t.includes(visible)), true, `dev menu must include "${visible}"`);
+  for (const visible of ['分裂子代理', '叠叠乐 +1', '大压小', '拆散叠叠乐', 'M19', '彩蛋']) {
+    assert.equal(devTexts.some((t) => t.includes(visible)), true, `test mode main menu must include "${visible}"`);
   }
   devMenu.remove();
 
-  vm.runInNewContext(buildTeardownExpression(), windowObj);
+  subHit.dispatchEvent('contextmenu', { preventDefault() {}, stopPropagation() {}, clientX: 340, clientY: 320 });
+  const subMenu = document.getElementById('agy-ui-kit-pet-menu');
+  assert.ok(subMenu, 'test mode contextmenu on Mini-Slime must open full subagent menu');
+  const subMenuTexts = collectTexts(subMenu);
+  for (const visible of ['工作中', '叠到大史莱姆头上', '让大史莱姆压扁我', '大压小吃掉回收']) {
+    assert.equal(subMenuTexts.some((t) => t.includes(visible)), true, `test mode subagent menu must include "${visible}"`);
+  }
+  subMenu.remove();
+
+  // In test mode, right button pointerdown must NOT hijack drag/pet
+  pet.play('slime_idle', { manual: false, startMs: simNow });
+  petHit.dispatchEvent('pointerdown', { button: 2, clientX: startPx, clientY: startPy, pointerId: 51, ts: 8000 });
+  windowObj.dispatchEvent('pointerup', { button: 2, pointerId: 51, ts: 8050 });
+  assert.equal(pet.getState().moduleKey, 'slime_idle', 'test mode button: 2 pointerdown must NOT trigger left-click pet');
+
+  // 5. Lively default (calmMode: false) autonomous idle roll naturally triggers BOTH random Big+Mini duo AND random 36 Easter Eggs!
+  pet.update({ pet: { enableTestMenu: false, calmMode: false } });
+  // Settle subagent onto ground first
+  for (let i = 0; i < 120; i++) { simNow += 16; tickRaf(simNow); }
+  pet.play('slime_idle', { manual: false, startMs: simNow });
+
+  // Advance VM Date.now() past nextWanderAt (still well below idleSleepSec 90s) and roll 0.15 (< 0.28) -> autonomous duo!
+  vm.runInContext('const __baseDateNow = Date.now(); Date.now = () => __baseDateNow + 25000; Math.random = () => 0.15;', ctx);
+  simNow += 20;
+  tickRaf(simNow);
+  assert.ok(pet.getState().duoInteraction, 'lively default with subagent and roll=0.15 must randomly trigger Big+Mini duo');
+
+  // Step duo to natural completion, then advance Date.now() past nextWanderAt (50s < 90s idleSleepSec) & roll 0.40 -> random Easter Egg!
+  for (let i = 0; i < 360 && pet.getState().duoInteraction; i++) { simNow += 25; tickRaf(simNow); }
+  assert.equal(pet.getState().duoInteraction, null);
+  pet.play('slime_idle', { manual: false, startMs: simNow });
+  vm.runInContext('Date.now = () => __baseDateNow + 50000; Math.random = () => 0.40;', ctx);
+  simNow += 20;
+  tickRaf(simNow);
+  assert.ok(
+    pet.getState().moduleKey.startsWith('egg_'),
+    `lively default roll=0.40 must randomly trigger one of the 36 Easter Eggs (got ${pet.getState().moduleKey})`
+  );
+
+  assert.equal(getArcCallCount(), 0);
+  vm.runInContext(buildTeardownExpression(), ctx);
 });
 
 test('v16.1 Live AGY Host Signal Transitions (enableTestMenu: false) never crash stepFrame loop', () => {

@@ -1,4 +1,4 @@
-// Clean-room Starry Slime-Cat (F3 / Big F3) & Dreamy Catgirl (D1) Desktop Pet Engine (v2.1 — 256px Retina HD, 60fps Blending, Anti-Vanish Self-Healing Loop & Viewport Guards, 5-Beat Eat Recall, Per-Window Isolation)
+// Clean-room Starry Slime-Cat (F3 / Big F3) & Dreamy Catgirl (D1) Desktop Pet Engine (v2.2 — Production Right-Click = Left-Click & Lively Active Default, 256px Retina HD, 60fps Blending, Anti-Vanish Self-Healing Loop, 5-Beat Eat Recall, Per-Window Isolation)
 // Zero innerHTML, zero eval, zero external URLs — runs purely on offline 116-frame + 36-egg HD WebP atlases.
 // Must return `({ meta, atlasMeta, atlasDataUri, eggsAtlas, agySignals, config, helpers }) => ({ mount, update, unmount, ... })`.
 
@@ -1320,12 +1320,13 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     slimeTheme: 'starlight',
     showHabitatProp: true,
     autoBehavior: true,
-    calmMode: true,
+    calmMode: false,
     idleSleepSec: 90,
     ...(config?.pet || {}),
   };
   cfg.enableCatgirl = Boolean(cfg.enableCatgirl);
   cfg.enableTestMenu = Boolean(cfg.enableTestMenu);
+  cfg.calmMode = Boolean(cfg.calmMode);
   cfg.slimeTheme = normalizeSlimeTheme(cfg.slimeTheme);
 
   function getFormDisplaySize(form) {
@@ -1462,6 +1463,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     dragging: false,
     dragAnimActive: false,
     dragPointerId: null,
+    dragButton: 0,
+    lastRightClickTs: 0,
     dragSamples: [],
     dragOffX: 0,
     dragOffY: 0,
@@ -2327,8 +2330,29 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     if (idx >= 0) state.subagents.splice(idx, 1);
   }
 
+  function getMainHitTitle() {
+    return cfg.enableTestMenu
+      ? '单击摸头 · 双击切换星光/模型色 · 拖到其他史莱姆头上叠叠乐/大压小 · 连扔连击 · 右键测试菜单'
+      : '左/右键单击摸头 · 左/右键双击切换星光/模型色 · 拖到其他史莱姆头上叠叠乐/大压小 · 连扔连击';
+  }
+
+  function getSubagentHitTitle(sub) {
+    const label = sub?.label || '子代理';
+    return cfg.enableTestMenu
+      ? `${label} · 单击摸头 · 拖到其他史莱姆头上叠叠乐 · 抛投 · 右键菜单`
+      : `${label} · 左/右键单击摸头 · 拖到其他史莱姆头上叠叠乐 · 抛投`;
+  }
+
+  function syncHitTooltips() {
+    if (petHitEl) petHitEl.title = getMainHitTitle();
+    for (const sub of state.subagents) {
+      if (sub.hitEl) sub.hitEl.title = getSubagentHitTitle(sub);
+    }
+  }
+
   function openSubagentMenu(sub, clientX, clientY) {
     closeMenu();
+    if (!cfg.enableTestMenu) return;
     if (!document.body) return;
     const menu = document.createElement('div');
     menu.id = 'agy-ui-kit-pet-menu';
@@ -2450,7 +2474,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     const hit = document.createElement('div');
     hit.className = 'agy-pet-subagent-hit';
     hit.setAttribute('data-subagent-id', sub.id);
-    hit.title = `${sub.label} · 单击摸头 · 拖到其他史莱姆头上叠叠乐 · 抛投 · 右键互动`;
+    hit.title = getSubagentHitTitle(sub);
     hit.style.position = 'absolute';
     hit.style.left = '0';
     hit.style.top = '0';
@@ -2510,7 +2534,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     hit.addEventListener(
       'pointerdown',
       (e) => {
-        if (e.button !== 0 || sub.merging) return;
+        const isRightAsLeft = !cfg.enableTestMenu && e.button === 2;
+        if ((e.button !== 0 && !isRightAsLeft) || sub.merging) return;
         if (typeof e.preventDefault === 'function') e.preventDefault();
         if (typeof e.stopPropagation === 'function') e.stopPropagation();
         closeMenu();
@@ -2666,9 +2691,13 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     hit.addEventListener(
       'contextmenu',
       (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        openSubagentMenu(sub, e.clientX, e.clientY);
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (typeof e.stopPropagation === 'function') e.stopPropagation();
+        if (cfg.enableTestMenu) {
+          openSubagentMenu(sub, e.clientX, e.clientY);
+        } else {
+          closeMenu();
+        }
       },
       { signal: sig }
     );
@@ -6920,6 +6949,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
   function openActionMenu(clientX, clientY) {
     closeMenu();
+    if (!cfg.enableTestMenu) return;
     const menu = document.createElement('div');
     menu.id = 'agy-ui-kit-pet-menu';
     menu.setAttribute('role', 'menu');
@@ -6962,40 +6992,6 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       });
       return b;
     };
-
-    if (!cfg.enableTestMenu) {
-      // Clean, compact production menu for live AGY users (hides dev test triggers & manual M01..M19 debug list!)
-      const userRow1 = document.createElement('div');
-      userRow1.className = 'agy-pet-menu-quick';
-      const userRow2 = document.createElement('div');
-      userRow2.className = 'agy-pet-menu-quick';
-      userRow1.append(
-        mkQuick('✦ 星光/模型色', () => toggleModelStarlightColor(), state.colorOverrideMode === 'starlight'),
-        mkQuick(cfg.calmMode ? '安静 / 活泼（安静）' : '安静 / 活泼（活泼）', () => {
-          cfg.calmMode = !cfg.calmMode;
-          state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
-        })
-      );
-      userRow2.append(
-        mkQuick(cfg.showHabitatProp ? '昼夜摆件：开' : '昼夜摆件：关', () => {
-          cfg.showHabitatProp = !cfg.showHabitatProp;
-          drawProp();
-        }),
-        ...(EGGS.length ? [mkQuick('🎲 随机彩蛋', () => playRandomEgg({ manual: true, durationMs: 6000 }))] : []),
-        mkQuick('💞 大小互动', () => triggerDuoInteraction())
-      );
-      menu.append(userRow1, userRow2);
-
-      document.body.appendChild(menu);
-      const mw = 236;
-      const mh = Math.min(180, menu.offsetHeight || 116);
-      const left = Math.min(Math.max(8, clientX), window.innerWidth - mw - 8);
-      const top = Math.min(Math.max(8, clientY - mh), window.innerHeight - mh - 8);
-      menu.style.left = `${Math.round(left)}px`;
-      menu.style.top = `${Math.round(top)}px`;
-      menuEl = menu;
-      return;
-    }
 
     if (cfg.enableCatgirl) {
       formRow.append(
@@ -7285,11 +7281,24 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
           play(walkKey, { durationMs: patrolDur });
         };
 
-        if (hasLiveSub && roll < 0.22) {
-          // ~22% autonomous Big Slime x Mini-Slime duo interaction!
-          triggerDuoInteraction(null, { startMs: now });
-        } else if (cfg.calmMode) {
-          if (roll < 0.42) {
+        if (!cfg.calmMode) {
+          // v2.2 Lively production default: prominent random Big+Mini duo (~28%) & 36 Easter Eggs (~26–30%) alongside patrols & peeks!
+          if (hasLiveSub && roll < 0.28) {
+            triggerDuoInteraction(null, { startMs: now });
+          } else if (roll < (hasLiveSub ? 0.54 : 0.30) && isSlimeForm(state.form) && EGGS.length > 0) {
+            playRandomEgg({ durationMs: 5500, manual: false, startMs: now });
+          } else if (roll < 0.80 && (!nearEdge || Math.random() < 0.55)) {
+            startDirectionalPatrol(false);
+          } else if (roll < 0.92) {
+            play(isSlimeForm(state.form) ? 'slime_melt' : 'c3_box', { durationMs: 4200 });
+          } else {
+            play(cfg.enableCatgirl ? 'c2_moon' : 'slime_melt', { durationMs: 4600 });
+          }
+        } else {
+          if (hasLiveSub && roll < 0.22) {
+            // ~22% autonomous Big Slime x Mini-Slime duo interaction!
+            triggerDuoInteraction(null, { startMs: now });
+          } else if (roll < 0.42) {
             // Stay peacefully calm in idle
           } else if (roll < 0.64 && (!nearEdge || Math.random() < 0.4)) {
             startDirectionalPatrol(true);
@@ -7300,16 +7309,6 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
             play(isSlimeForm(state.form) ? 'slime_melt' : 'c3_box', { durationMs: 5200 });
           } else {
             play(cfg.enableCatgirl ? (state.form === 'catgirl' ? 'c2_moon' : 'c4_sleep') : 'slime_melt', { durationMs: 6500 });
-          }
-        } else {
-          if (roll < 0.54 && (!nearEdge || Math.random() < 0.55)) {
-            startDirectionalPatrol(false);
-          } else if (roll < 0.76 && isSlimeForm(state.form) && EGGS.length > 0) {
-            playRandomEgg({ durationMs: 5500, manual: false, startMs: now });
-          } else if (roll < 0.90) {
-            play(isSlimeForm(state.form) ? 'slime_melt' : 'c3_box', { durationMs: 4200 });
-          } else {
-            play(cfg.enableCatgirl ? 'c2_moon' : 'slime_melt', { durationMs: 4600 });
           }
         }
         state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
@@ -8066,7 +8065,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
     petHitEl = document.createElement('div');
     petHitEl.id = 'agy-ui-kit-pet-hit';
-    petHitEl.title = '单击摸头 · 双击切换星光/模型色 · 拖到其他史莱姆头上叠叠乐/大压小 · 连扔连击 · 右键互动与彩蛋';
+    petHitEl.title = getMainHitTitle();
     petHitEl.style.position = 'absolute';
     petHitEl.style.left = '0';
     petHitEl.style.top = '0';
@@ -8098,7 +8097,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     petHitEl.addEventListener(
       'pointerdown',
       (e) => {
-        if (e.button !== 0) return;
+        const isRightAsLeft = !cfg.enableTestMenu && e.button === 2;
+        if (e.button !== 0 && !isRightAsLeft) return;
         if (typeof e.preventDefault === 'function') e.preventDefault();
         closeMenu();
         cancelDuoInteraction();
@@ -8109,6 +8109,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         state.dragging = true;
         state.dragAnimActive = false;
         state.dragPointerId = e.pointerId ?? null;
+        state.dragButton = e.button;
         state.movedDuringDrag = false;
         state.lockedUntil = 0;
         state.manualLock = false;
@@ -8192,6 +8193,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       if (e && e.pointerId != null && state.dragPointerId != null && e.pointerId !== state.dragPointerId) return;
       state.dragging = false;
       state.dragPointerId = null;
+      const releaseButton = state.dragButton;
+      state.dragButton = 0;
       const wasDragAnim = state.dragAnimActive;
       state.dragAnimActive = false;
       state.hoverStackTargetId = null;
@@ -8202,6 +8205,20 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       state.dragVy = rel.vy;
       const isCatgirl = state.form === 'catgirl';
       if (!state.movedDuringDrag && !wasDragAnim && ts - state.downAt < 250) {
+        if (!cfg.enableTestMenu && releaseButton === 2) {
+          // Double right-click parity with left double-click (browsers don't emit native dblclick for button=2!)
+          if (state.lastRightClickTs > 0 && ts - state.lastRightClickTs < 340) {
+            state.lastRightClickTs = 0;
+            state.lastActivityAt = Date.now();
+            if (petCanvas && !state.stackId) petCanvas.style.zIndex = '2';
+            toggleModelStarlightColor();
+            syncMainHitbox();
+            return;
+          }
+          state.lastRightClickTs = ts;
+        } else {
+          state.lastRightClickTs = 0;
+        }
         if (state.stackId) {
           const tw = getTowerById(state.stackId);
           if (tw) {
@@ -8220,6 +8237,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         syncMainHitbox();
         return;
       }
+      state.lastRightClickTs = 0;
       const speed = Math.hypot(rel.vx, rel.vy);
       if (!isCatgirl && speed <= 220) {
         const dropTarget = findStackDropTarget('main', state.x, state.y);
@@ -8298,8 +8316,12 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     petHitEl.addEventListener(
       'contextmenu',
       (e) => {
-        e.preventDefault();
-        openActionMenu(e.clientX, e.clientY);
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        if (cfg.enableTestMenu) {
+          openActionMenu(e.clientX, e.clientY);
+        } else {
+          closeMenu();
+        }
       },
       { signal: sig }
     );
@@ -8387,7 +8409,10 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       cfg = { ...cfg, ...nextCfg.pet };
       cfg.enableCatgirl = Boolean(cfg.enableCatgirl);
       cfg.enableTestMenu = Boolean(cfg.enableTestMenu);
+      cfg.calmMode = Boolean(cfg.calmMode);
       cfg.slimeTheme = normalizeSlimeTheme(cfg.slimeTheme);
+      if (!cfg.enableTestMenu) closeMenu();
+      syncHitTooltips();
       if (!cfg.enableCatgirl && state.form === 'catgirl') {
         state.form = 'big_slime';
         play('slime_idle');
@@ -8455,6 +8480,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     state.hostConversationId = null;
     state.smoothInit = false;
     state.crossFadeActive = false;
+    state.dragButton = 0;
+    state.lastRightClickTs = 0;
     for (let i = state.subagents.length - 1; i >= 0; i--) {
       removeSubagentEntity(state.subagents[i]);
     }

@@ -17,7 +17,7 @@
     "slimeTheme": "starlight",
     "showHabitatProp": true,
     "autoBehavior": true,
-    "calmMode": true,
+    "calmMode": false,
     "idleSleepSec": 90
   }
 }

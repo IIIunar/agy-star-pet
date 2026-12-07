@@ -306,7 +306,7 @@ export class BridgeDaemon {
     let result = { ok: false, error: 'unknown_action' };
 
     if (msg?.action === 'ping') {
-      result = { ok: true, pid: process.pid, version: this.lastPayload?.version || '2.1.0' };
+      result = { ok: true, pid: process.pid, version: this.lastPayload?.version || '2.2.0' };
     } else if (msg?.action === 'get-config') {
       result = { ok: true, config: readProjectConfig(this.rootDir) };
     } else if (msg?.action === 'save-config' && msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload)) {
