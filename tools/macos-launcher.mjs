@@ -20,7 +20,7 @@ function shellQuote(value) {
   return "'" + String(value || '').replace(/'/g, "'\\''") + "'";
 }
 
-export function buildInfoPlist({ displayName = 'Antigravity DevKit', version = '0.1.0' } = {}) {
+export function buildInfoPlist({ displayName = 'Antigravity DevKit', version = '2.1.0' } = {}) {
   const safeName = escapeXml(displayName);
   const safeVer = escapeXml(version);
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -89,7 +89,7 @@ export function createMacosLauncher({
   launcherDir = path.join(os.homedir(), 'Applications'),
   launcherName = DEFAULT_LAUNCHER_NAME,
   targetApp = '/Applications/Antigravity.app',
-  version = '0.1.0',
+  version = '2.1.0',
 } = {}) {
   if (process.platform !== 'darwin') {
     return { ok: false, error: 'macos_only' };

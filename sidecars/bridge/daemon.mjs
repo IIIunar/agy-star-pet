@@ -107,6 +107,8 @@ export class BridgeDaemon {
       hash: null,
       conversationId: extractConversationIdFromUrl(target.url || ''),
       lastHostSnapshotJson: '',
+      injecting: null,
+      failCount: 0,
     };
     this.sessions.set(target.id, entry);
 
@@ -181,7 +183,14 @@ export class BridgeDaemon {
       const expr = `(() => {
         const kit = window[${JSON.stringify(KIT_NAMESPACE)}];
         const stage = document.getElementById('agy-ui-kit-pet-stage');
-        return { alive: Boolean(kit && stage), hash: kit?.meta?.hash || null };
+        if (!kit) return { alive: false, hash: null };
+        if (typeof kit.getHealth === 'function') {
+          const h = kit.getHealth();
+          return { alive: Boolean(h && h.alive), hash: h?.hash || kit?.meta?.hash || null };
+        }
+        const canvas = document.getElementById('agy-ui-kit-pet-canvas');
+        const ok = Boolean(stage && stage.isConnected !== false && (!canvas || canvas.isConnected !== false));
+        return { alive: ok, hash: kit?.meta?.hash || null };
       })()`;
       const res = await entry.conn.evaluate(expr, { returnByValue: true });
       // CdpConnection.evaluate({ returnByValue: true }) already unwraps res.result.value; support both unwrapped & raw CDP shapes!
@@ -197,15 +206,47 @@ export class BridgeDaemon {
 
   async injectIntoEntry(entry, force = false) {
     if (!entry || entry.conn.closed) return;
-    const payload = this.lastPayload || this.rebuildPayload();
-    if (!force && entry.hash === payload.hash) return;
-    try {
-      await entry.conn.evaluate(payload.expression, { returnByValue: true });
-      entry.hash = payload.hash;
-      await this.pushHostStateToEntry(entry, true);
-    } catch (err) {
-      this.log(`Inject warning (${entry.id}): ${err?.message || err}`);
+    // v2.1: Serialize concurrent injections per target so tick(), Page.loadEventFired, and fs.watch never race-unmount each other!
+    if (entry.injecting) {
+      await entry.injecting.catch(() => {});
+      if (!force) return;
+      const latest = this.lastPayload || this.rebuildPayload();
+      if (entry.hash === latest.hash) {
+        const h = await this.checkEntryHealth(entry);
+        if (h.alive && h.hash === latest.hash) return;
+      }
     }
+    let payload;
+    try {
+      payload = this.lastPayload || this.rebuildPayload();
+    } catch (err) {
+      this.log(`Payload build skipped (${entry.id}): ${err?.message || err}`);
+      return;
+    }
+    if (!force && entry.hash === payload.hash) return;
+    const run = (async () => {
+      try {
+        await entry.conn.evaluate(payload.expression, { returnByValue: true });
+        entry.hash = payload.hash;
+        entry.failCount = 0;
+        await this.pushHostStateToEntry(entry, true);
+      } catch (err) {
+        entry.failCount = (entry.failCount || 0) + 1;
+        this.log(`Inject warning (${entry.id}, fail=${entry.failCount}): ${err?.message || err}`);
+        // v2.1: If a CDP WebSocket goes half-open (e.g. after macOS sleep/wake), drop & reconnect cleanly on next tick!
+        if (entry.failCount >= 2) {
+          this.log(`Dropping unresponsive CDP session (${entry.id}) for fresh reconnect`);
+          entry.conn.close();
+          this.sessions.delete(entry.id);
+        }
+      } finally {
+        if (entry.injecting === run) {
+          entry.injecting = null;
+        }
+      }
+    })();
+    entry.injecting = run;
+    await run;
   }
 
   readSnapshotForEntry(entry) {
@@ -265,7 +306,7 @@ export class BridgeDaemon {
     let result = { ok: false, error: 'unknown_action' };
 
     if (msg?.action === 'ping') {
-      result = { ok: true, pid: process.pid, version: this.lastPayload?.version || '0.1.0' };
+      result = { ok: true, pid: process.pid, version: this.lastPayload?.version || '2.1.0' };
     } else if (msg?.action === 'get-config') {
       result = { ok: true, config: readProjectConfig(this.rootDir) };
     } else if (msg?.action === 'save-config' && msg.payload && typeof msg.payload === 'object' && !Array.isArray(msg.payload)) {
@@ -322,7 +363,13 @@ export class BridgeDaemon {
       }
     }
 
-    const payload = this.lastPayload || this.rebuildPayload();
+    let payload;
+    try {
+      payload = this.lastPayload || this.rebuildPayload();
+    } catch (err) {
+      this.log(`Payload build skipped: ${err?.message || err}`);
+      return;
+    }
     for (const target of targets) {
       if (!this.sessions.has(target.id)) {
         await this.attachTarget(target).catch((err) => {
@@ -378,20 +425,32 @@ export class BridgeDaemon {
     if (this.watchFiles) this.startFileWatchers();
     this.log(`Bridge daemon started (pid=${process.pid}, root=${this.rootDir})`);
 
-    await this.tick();
+    await this.tick().catch((err) => {
+      this.log(`Initial tick warning: ${err?.message || err}`);
+    });
     const loop = async () => {
       if (!this.running) return;
-      await this.tick();
-      if (this.running) {
-        this.pollTimer = setTimeout(loop, this.pollIntervalMs);
+      try {
+        await this.tick();
+      } catch (err) {
+        this.log(`Poll tick error: ${err?.message || err}`);
+      } finally {
+        if (this.running) {
+          this.pollTimer = setTimeout(loop, this.pollIntervalMs);
+        }
       }
     };
     this.pollTimer = setTimeout(loop, this.pollIntervalMs);
     const hostLoop = async () => {
       if (!this.running) return;
-      await this.pollHostState();
-      if (this.running) {
-        this.hostPollTimer = setTimeout(hostLoop, 750);
+      try {
+        await this.pollHostState();
+      } catch (err) {
+        this.log(`Host poll error: ${err?.message || err}`);
+      } finally {
+        if (this.running) {
+          this.hostPollTimer = setTimeout(hostLoop, 750);
+        }
       }
     };
     this.hostPollTimer = setTimeout(hostLoop, 750);
@@ -436,6 +495,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(__filename
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
+  process.on('unhandledRejection', (err) => {
+    console.error('[agy-ui-kit] Unhandled rejection (kept alive):', err?.message || err);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('[agy-ui-kit] Uncaught exception (kept alive):', err?.message || err);
+  });
 
   daemon.start().catch((err) => {
     console.error('[agy-ui-kit] Fatal error:', err);

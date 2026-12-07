@@ -1,4 +1,4 @@
-// Clean-room Starry Slime-Cat (F3 / Big F3) & Dreamy Catgirl (D1) Desktop Pet Engine (v16 — 256px Retina HD Ready, 60fps Cross-Module Blending & Transform Smoother, 5-Beat Eat Recall, Per-Window Isolation, Clean Production Menu)
+// Clean-room Starry Slime-Cat (F3 / Big F3) & Dreamy Catgirl (D1) Desktop Pet Engine (v2.1 — 256px Retina HD, 60fps Blending, Anti-Vanish Self-Healing Loop & Viewport Guards, 5-Beat Eat Recall, Per-Window Isolation)
 // Zero innerHTML, zero eval, zero external URLs — runs purely on offline 116-frame + 36-egg HD WebP atlases.
 // Must return `({ meta, atlasMeta, atlasDataUri, eggsAtlas, agySignals, config, helpers }) => ({ mount, update, unmount, ... })`.
 
@@ -1514,6 +1514,14 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     fadeStartMs: -1,
     fadeDurMs: 0,
     crossFadeActive: false,
+    // v2.1 Anti-vanish telemetry & self-healing state
+    mountAt: 0,
+    lastHeartbeatAt: 0,
+    renderCount: 0,
+    stepErrorCount: 0,
+    lastStepError: '',
+    atlasRetryCount: 0,
+    eggsRetryCount: 0,
   };
 
   // Hot-reload state carry: preserve pet position/form/theme seamlessly across daemon hot-reloads (< 5s window).
@@ -6614,6 +6622,9 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       for (const el of rawNodes) {
         if (!el || typeof el.getBoundingClientRect !== 'function') continue;
         try {
+          if (typeof el.closest === 'function' && el.closest('[aria-hidden="true"], [inert]')) {
+            continue;
+          }
           const cs =
             typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
               ? window.getComputedStyle(el)
@@ -6626,7 +6637,11 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         if (!rect || !Number.isFinite(rect.width) || !Number.isFinite(rect.height)) continue;
         if (rect.width < 200 || rect.height < 20) continue;
         const bottom = Number.isFinite(rect.bottom) ? rect.bottom : rect.top + rect.height;
+        const right = Number.isFinite(rect.right) ? rect.right : rect.left + rect.width;
         if (rect.top >= vh || bottom <= 0) continue;
+        // v2.1: Reject horizontally off-screen slide drawers / hidden tabs so leftmost sort NEVER banishes the pet off-screen!
+        const visHorizontal = Math.min(vw, right) - Math.max(0, rect.left);
+        if (right <= 24 || rect.left >= vw - 24 || visHorizontal < Math.min(120, rect.width * 0.5)) continue;
         // Skip top navigation/search bars while keeping centered New Conversation composers anywhere in [72 .. vh].
         if (!group.explicit && vh > 400 && rect.top < 72) continue;
         candidates.push({ el, rect, bottom });
@@ -6678,8 +6693,117 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     return null;
   }
 
+  function isElementConnected(el) {
+    if (!el) return false;
+    if (typeof el.isConnected === 'boolean') return el.isConnected;
+    let cur = el;
+    let hops = 0;
+    while (cur && hops < 64) {
+      if (cur === document.body || cur === document.documentElement) return true;
+      cur = cur.parentNode || cur.parentElement;
+      hops += 1;
+    }
+    return false;
+  }
+
+  function ensureStageAttached() {
+    if (!mounted || !stageEl || !document.body) return false;
+    let healed = false;
+    if (!isElementConnected(stageEl)) {
+      document.body.appendChild(stageEl);
+      lastStageBox = { left: NaN, top: NaN, width: NaN };
+      healed = true;
+    }
+    if (propCanvas && propCanvas.parentNode !== stageEl) {
+      stageEl.appendChild(propCanvas);
+      healed = true;
+    }
+    if (petCanvas && petCanvas.parentNode !== stageEl) {
+      stageEl.appendChild(petCanvas);
+      healed = true;
+    }
+    if (petHitEl && petHitEl.parentNode !== stageEl) {
+      stageEl.appendChild(petHitEl);
+      healed = true;
+    }
+    if (stageEl.style.display === 'none') {
+      stageEl.style.display = 'block';
+      healed = true;
+    }
+    if (stageEl.style.visibility === 'hidden') {
+      stageEl.style.visibility = 'visible';
+      healed = true;
+    }
+    if (stageEl.style.opacity === '0') {
+      stageEl.style.opacity = '1';
+      healed = true;
+    }
+    if (petCanvas) {
+      if (petCanvas.style.display === 'none') petCanvas.style.display = 'block';
+      if (petCanvas.style.visibility === 'hidden') petCanvas.style.visibility = 'visible';
+      if (petCanvas.style.opacity === '0') petCanvas.style.opacity = '1';
+    }
+    return healed;
+  }
+
+  function sanitizeNumericState() {
+    if (!Number.isFinite(stageWidth) || stageWidth < 120) {
+      stageWidth = 680;
+    }
+    if (!Number.isFinite(state.renderSize) || state.renderSize < 24 || state.renderSize > 260) {
+      state.renderSize = getFormDisplaySize(state.form);
+    }
+    const pad = getStagePad(state.form);
+    if (!Number.isFinite(state.x)) {
+      state.x = Math.round(stageWidth / 2);
+    }
+    state.x = Math.min(Math.max(state.x, pad), Math.max(pad, stageWidth - pad));
+    const maxLift = Math.max(600, Number(window?.innerHeight) || 900);
+    if (!Number.isFinite(state.y)) {
+      state.y = 0;
+    }
+    state.y = Math.min(0, Math.max(-maxLift, state.y));
+    if (!Number.isFinite(state.vx)) state.vx = 0;
+    if (!Number.isFinite(state.vy)) state.vy = 0;
+    if (!Number.isFinite(state.smoothScaleX) || state.smoothScaleX <= 0.1 || state.smoothScaleX > 3.2) {
+      state.smoothScaleX = 1;
+    }
+    if (!Number.isFinite(state.smoothScaleY) || state.smoothScaleY <= 0.1 || state.smoothScaleY > 3.2) {
+      state.smoothScaleY = 1;
+    }
+    if (!Number.isFinite(state.smoothOffX) || Math.abs(state.smoothOffX) > 400) state.smoothOffX = 0;
+    if (!Number.isFinite(state.smoothOffY) || Math.abs(state.smoothOffY) > 400) state.smoothOffY = 0;
+    if (!Number.isFinite(state.smoothRot) || Math.abs(state.smoothRot) > Math.PI * 4) state.smoothRot = 0;
+    if (!Number.isFinite(state.wrapAlpha) || state.wrapAlpha < 0.99 || state.wrapPhase !== 'none') {
+      state.wrapPhase = 'none';
+      state.wrapAlpha = 1;
+    }
+    if (!Number.isFinite(state.duoScaleX) || state.duoScaleX <= 0.1 || state.duoScaleX > 3.2) state.duoScaleX = 1;
+    if (!Number.isFinite(state.duoScaleY) || state.duoScaleY <= 0.1 || state.duoScaleY > 3.2) state.duoScaleY = 1;
+    if (!Number.isFinite(state.duoOffsetX) || Math.abs(state.duoOffsetX) > 400) state.duoOffsetX = 0;
+    if (!Number.isFinite(state.duoOffsetY) || Math.abs(state.duoOffsetY) > 400) state.duoOffsetY = 0;
+    if (!Number.isFinite(state.duoCrownAlpha)) state.duoCrownAlpha = 1;
+    if (!Number.isFinite(state.starRingAlpha)) state.starRingAlpha = 0;
+    for (const sub of state.subagents) {
+      if (!Number.isFinite(sub.x)) sub.x = Math.round(stageWidth / 2);
+      sub.x = Math.min(Math.max(sub.x, 24), Math.max(24, stageWidth - 24));
+      if (!Number.isFinite(sub.y)) sub.y = 0;
+      sub.y = Math.min(0, Math.max(-maxLift, sub.y));
+      if (!Number.isFinite(sub.vx)) sub.vx = 0;
+      if (!Number.isFinite(sub.vy)) sub.vy = 0;
+    }
+  }
+
   function syncStagePosition(nowOverride) {
     if (!stageEl) return;
+    // v2.1: Skip geometry updates while Electron window is minimized/collapsed (<160px) so pet coordinates never collapse off-screen!
+    const rawVw = Number(window?.innerWidth);
+    const rawVh = Number(window?.innerHeight);
+    if (Number.isFinite(rawVw) && Number.isFinite(rawVh) && (rawVw < 160 || rawVh < 160)) {
+      return;
+    }
+    const safeVw = Number.isFinite(rawVw) && rawVw >= 160 ? rawVw : 1440;
+    const safeVh = Number.isFinite(rawVh) && rawVh >= 160 ? rawVh : 900;
     const now =
       typeof nowOverride === 'number' && Number.isFinite(nowOverride)
         ? nowOverride
@@ -6730,10 +6854,15 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       nextTop = lastValidAnchorRect.top;
       nextWidth = lastValidAnchorRect.width;
     } else {
-      nextWidth = Math.min(680, Math.max(260, window.innerWidth - 48));
-      nextLeft = Math.round((window.innerWidth - nextWidth) / 2);
-      nextTop = Math.max(4, window.innerHeight - STAGE_HEIGHT - 14);
+      nextWidth = Math.min(680, Math.max(260, safeVw - 48));
+      nextLeft = Math.round((safeVw - nextWidth) / 2);
+      nextTop = Math.max(4, safeVh - STAGE_HEIGHT - 14);
     }
+
+    // v2.1: Hard-clamp stage strictly inside visible viewport bounds so an extreme rect can NEVER banish the pet off-screen!
+    nextWidth = Math.min(Math.max(220, nextWidth), Math.max(220, safeVw - 8));
+    nextLeft = Math.min(Math.max(0, nextLeft), Math.max(0, safeVw - nextWidth));
+    nextTop = Math.min(Math.max(4, nextTop), Math.max(4, safeVh - STAGE_HEIGHT - 4));
 
     const prevStageWidth = lastStageWidth;
     stageWidth = nextWidth;
@@ -7035,22 +7164,42 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
   let lastHostCheckTs = 0;
 
   function stepFrame(now) {
-    if (!mounted) return;
-    if (document.hidden) {
-      rafId = requestAnimationFrame(stepFrame);
-      lastFrameTs = now;
+    if (!mounted) {
+      rafId = 0;
       return;
     }
+    rafId = 0;
+    try {
+      if (document.hidden) {
+        lastFrameTs = now;
+        state.lastHeartbeatAt = Date.now();
+        return;
+      }
 
-    const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTs) / 1000));
-    lastFrameTs = now;
-    state.lastStepNow = now;
-    // Continuous lightweight composer layout tracking (catches centered->bottom transitions & flex shifts without window resize)
-    if (now - lastStageSyncTs >= 220 || now < lastStageSyncTs) {
-      lastStageSyncTs = now;
-      syncStagePosition(now);
-    }
-    const mod = MODULE_BY_KEY.get(state.moduleKey) || MODULE_BY_KEY.get('slime_idle');
+      // v2.1 Self-healing DOM & image readiness checks every frame
+      if (ensureStageAttached()) {
+        syncStagePosition(now);
+      }
+      if (!atlasReady && atlasImg && atlasImg.complete && (atlasImg.naturalWidth > 0 || atlasImg.width > 0)) {
+        atlasReady = true;
+        themedAtlasCache.clear();
+        drawProp();
+      }
+      if (!eggsReady && eggsImg && eggsImg.complete && (eggsImg.naturalWidth > 0 || eggsImg.width > 0)) {
+        eggsReady = true;
+        themedEggsAtlasCache.clear();
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTs) / 1000));
+      lastFrameTs = now;
+      state.lastStepNow = now;
+      state.lastHeartbeatAt = Date.now();
+      // Continuous lightweight composer layout tracking (catches centered->bottom transitions & flex shifts without window resize)
+      if (now - lastStageSyncTs >= 220 || now < lastStageSyncTs) {
+        lastStageSyncTs = now;
+        syncStagePosition(now);
+      }
+      const mod = MODULE_BY_KEY.get(state.moduleKey) || MODULE_BY_KEY.get('slime_idle');
 
     // Observe AGY host status periodically (never interrupt an active duo interaction, stack tower, eat-recall, or mid-air flight!)
     if (cfg.autoBehavior && !state.dragging && !state.manualLock && !state.duo && !state.stackId && !state.eatRecall && !isMainAirborne() && now - lastHostCheckTs > 800) {
@@ -7061,41 +7210,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
 
       if (nextStatus === 'thinking' && prevStatus !== 'thinking') {
         state.lastActivityAt = Date.now();
-        if (!cfg.enableTestMenu) {
-      // Clean, compact production menu for live AGY users (hides dev test triggers & manual M01..M19 debug list!)
-      const userRow1 = document.createElement('div');
-      userRow1.className = 'agy-pet-menu-quick';
-      const userRow2 = document.createElement('div');
-      userRow2.className = 'agy-pet-menu-quick';
-      userRow1.append(
-        mkQuick('✦ 星光/模型色', () => toggleModelStarlightColor(), state.colorOverrideMode === 'starlight'),
-        mkQuick(cfg.calmMode ? '安静 / 活泼（安静）' : '安静 / 活泼（活泼）', () => {
-          cfg.calmMode = !cfg.calmMode;
-          state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
-        })
-      );
-      userRow2.append(
-        mkQuick(cfg.showHabitatProp ? '昼夜摆件：开' : '昼夜摆件：关', () => {
-          cfg.showHabitatProp = !cfg.showHabitatProp;
-          drawProp();
-        }),
-        ...(EGGS.length ? [mkQuick('🎲 随机彩蛋', () => playRandomEgg({ manual: true, durationMs: 6000 }))] : []),
-        mkQuick('💞 大小互动', () => triggerDuoInteraction())
-      );
-      menu.append(userRow1, userRow2);
-
-      document.body.appendChild(menu);
-      const mw = 236;
-      const mh = Math.min(180, menu.offsetHeight || 116);
-      const left = Math.min(Math.max(8, clientX), window.innerWidth - mw - 8);
-      const top = Math.min(Math.max(8, clientY - mh), window.innerHeight - mh - 8);
-      menu.style.left = `${Math.round(left)}px`;
-      menu.style.top = `${Math.round(top)}px`;
-      menuEl = menu;
-      return;
-    }
-
-    if (cfg.enableCatgirl) {
+        if (cfg.enableCatgirl) {
           if (isSlimeForm(state.form)) {
             state.transformFromSize = getFormDisplaySize(state.form);
             state.transformToSize = getFormDisplaySize('catgirl');
@@ -7108,41 +7223,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         }
       } else if (nextStatus === 'working' && prevStatus !== 'working') {
         state.lastActivityAt = Date.now();
-        if (!cfg.enableTestMenu) {
-      // Clean, compact production menu for live AGY users (hides dev test triggers & manual M01..M19 debug list!)
-      const userRow1 = document.createElement('div');
-      userRow1.className = 'agy-pet-menu-quick';
-      const userRow2 = document.createElement('div');
-      userRow2.className = 'agy-pet-menu-quick';
-      userRow1.append(
-        mkQuick('✦ 星光/模型色', () => toggleModelStarlightColor(), state.colorOverrideMode === 'starlight'),
-        mkQuick(cfg.calmMode ? '安静 / 活泼（安静）' : '安静 / 活泼（活泼）', () => {
-          cfg.calmMode = !cfg.calmMode;
-          state.nextWanderAt = Date.now() + computeNextWanderDelayMs(false);
-        })
-      );
-      userRow2.append(
-        mkQuick(cfg.showHabitatProp ? '昼夜摆件：开' : '昼夜摆件：关', () => {
-          cfg.showHabitatProp = !cfg.showHabitatProp;
-          drawProp();
-        }),
-        ...(EGGS.length ? [mkQuick('🎲 随机彩蛋', () => playRandomEgg({ manual: true, durationMs: 6000 }))] : []),
-        mkQuick('💞 大小互动', () => triggerDuoInteraction())
-      );
-      menu.append(userRow1, userRow2);
-
-      document.body.appendChild(menu);
-      const mw = 236;
-      const mh = Math.min(180, menu.offsetHeight || 116);
-      const left = Math.min(Math.max(8, clientX), window.innerWidth - mw - 8);
-      const top = Math.min(Math.max(8, clientY - mh), window.innerHeight - mh - 8);
-      menu.style.left = `${Math.round(left)}px`;
-      menu.style.top = `${Math.round(top)}px`;
-      menuEl = menu;
-      return;
-    }
-
-    if (cfg.enableCatgirl) {
+        if (cfg.enableCatgirl) {
           if (isSlimeForm(state.form)) {
             state.transformFromSize = getFormDisplaySize(state.form);
             state.transformToSize = getFormDisplaySize('catgirl');
@@ -7539,13 +7620,18 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     }
 
     // Render 60fps HD sprite or Easter Egg (+ zero-dip cross-fade, static contrast filter, 2D-canvas breathing cosmic aura, Prism Star-Crown, speed afterimages, and pure pixel VFX)
-    const activeEgg = EGG_BY_KEY.get(state.moduleKey) || null;
+    sanitizeNumericState();
+    const rawEgg = EGG_BY_KEY.get(state.moduleKey) || null;
+    // v2.1: If an Easter egg (e.g. idle sleep blanket) is requested before eggsImg finishes decoding, fall back gracefully to main atlas instead of going blank!
+    const activeEgg = rawEgg && eggsReady ? rawEgg : null;
     if (petCanvas && petCtx && (activeEgg ? eggsReady : atlasReady)) {
       const curLightBg = detectLightBackground();
       if (lastKnownLightBg === null || curLightBg !== lastKnownLightBg) {
         syncContrastFilter(curLightBg);
       }
-      const activeMod = activeEgg ? null : (MODULE_BY_KEY.get(state.moduleKey) || mod);
+      const activeMod = activeEgg
+        ? null
+        : (MODULE_BY_KEY.get(state.moduleKey) || MODULE_BY_KEY.get(getIdleKeyForForm(state.form)) || mod);
       const dpr = Math.min(window.devicePixelRatio || 1, 3);
       const size = Math.round(state.renderSize);
       const mainStackVis = getStackMotionVisual(state, now);
@@ -7875,6 +7961,8 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       const ty = STAGE_HEIGHT + mainRenderY - chBox + padBox;
       petCanvas.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0)`;
       syncMainHitbox(mainRenderX, mainRenderY);
+      state.renderCount += 1;
+      state.lastHeartbeatAt = Date.now();
     }
 
     if (state.subagents.length > 0) {
@@ -7883,13 +7971,37 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     if (state.stackPopups.length > 0) {
       stepStackPopups(dt);
     }
-
-    rafId = requestAnimationFrame(stepFrame);
+    } catch (err) {
+      state.stepErrorCount += 1;
+      state.lastStepError = String(err?.message || err || 'stepFrame error');
+      try {
+        sanitizeNumericState();
+        state.dragging = false;
+        state.dragAnimActive = false;
+        state.wrapPhase = 'none';
+        state.wrapAlpha = 1;
+        if (!MODULE_BY_KEY.has(state.moduleKey) && !EGG_BY_KEY.has(state.moduleKey)) {
+          state.moduleKey = getIdleKeyForForm(state.form);
+          state.frameIdx = 0;
+        }
+      } catch {}
+    } finally {
+      if (mounted && !rafId) {
+        rafId = requestAnimationFrame(stepFrame);
+      }
+    }
   }
 
   function mount() {
     if (mounted || !cfg.enabled || !document.body) return;
     mounted = true;
+    state.mountAt = Date.now();
+    state.lastHeartbeatAt = state.mountAt;
+    state.renderCount = 0;
+    state.stepErrorCount = 0;
+    state.lastStepError = '';
+    state.atlasRetryCount = 0;
+    state.eggsRetryCount = 0;
     abortCtl = new AbortController();
     const sig = abortCtl.signal;
 
@@ -7899,7 +8011,20 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       themedAtlasCache.clear();
       drawProp();
     };
+    atlasImg.onerror = () => {
+      if (!mounted || state.atlasRetryCount >= 2) return;
+      state.atlasRetryCount += 1;
+      setTimeout(() => {
+        if (mounted && atlasImg && !atlasReady) {
+          atlasImg.src = atlasDataUri;
+        }
+      }, 300 * state.atlasRetryCount);
+    };
     atlasImg.src = atlasDataUri;
+    if (!atlasReady && atlasImg.complete && (atlasImg.naturalWidth > 0 || atlasImg.width > 0)) {
+      atlasReady = true;
+      themedAtlasCache.clear();
+    }
 
     if (eggsAtlas && eggsAtlas.dataUri) {
       eggsImg = new Image();
@@ -7907,7 +8032,20 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
         eggsReady = true;
         themedEggsAtlasCache.clear();
       };
+      eggsImg.onerror = () => {
+        if (!mounted || state.eggsRetryCount >= 2) return;
+        state.eggsRetryCount += 1;
+        setTimeout(() => {
+          if (mounted && eggsImg && !eggsReady) {
+            eggsImg.src = eggsAtlas.dataUri;
+          }
+        }, 300 * state.eggsRetryCount);
+      };
       eggsImg.src = eggsAtlas.dataUri;
+      if (!eggsReady && eggsImg.complete && (eggsImg.naturalWidth > 0 || eggsImg.width > 0)) {
+        eggsReady = true;
+        themedEggsAtlasCache.clear();
+      }
     }
 
     stageEl = document.createElement('div');
@@ -7953,6 +8091,7 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
     document.body.appendChild(stageEl);
 
     syncContrastFilter();
+    if (atlasReady) drawProp();
     syncStagePosition();
     syncMainHitbox();
 
@@ -8169,7 +8308,16 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       if (menuEl && !menuEl.contains(e.target)) closeMenu();
     }, { signal: sig });
 
-    const onLayoutSync = () => syncStagePosition();
+    const onLayoutSync = () => {
+      if (!mounted) return;
+      ensureStageAttached();
+      syncStagePosition();
+      if (!rafId && !document.hidden) {
+        lastFrameTs = performance.now();
+        state.lastHeartbeatAt = Date.now();
+        rafId = requestAnimationFrame(stepFrame);
+      }
+    };
     window.addEventListener('resize', onLayoutSync, { signal: sig });
     window.addEventListener('focus', onLayoutSync, { signal: sig });
     window.addEventListener('popstate', onLayoutSync, { signal: sig });
@@ -8177,7 +8325,15 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       document.addEventListener(
         'visibilitychange',
         () => {
-          if (!document.hidden) syncStagePosition();
+          if (!document.hidden && mounted) {
+            lastFrameTs = performance.now();
+            state.lastHeartbeatAt = Date.now();
+            ensureStageAttached();
+            syncStagePosition();
+            if (!rafId) {
+              rafId = requestAnimationFrame(stepFrame);
+            }
+          }
         },
         { signal: sig }
       );
@@ -8397,6 +8553,17 @@ return function createPetEngine({ meta, atlasMeta, atlasDataUri, eggsAtlas = nul
       autoBehavior: cfg.autoBehavior,
       calmMode: cfg.calmMode,
       showHabitatProp: cfg.showHabitatProp,
+      mountAt: state.mountAt,
+      lastHeartbeatAt: state.lastHeartbeatAt,
+      renderCount: state.renderCount,
+      stepErrorCount: state.stepErrorCount,
+      rafActive: Boolean(rafId),
+      atlasReady,
+      eggsReady,
+      stageConnected: isElementConnected(stageEl),
+      canvasConnected: isElementConnected(petCanvas),
+      canvasWidth: petCanvas ? petCanvas.width : 0,
+      canvasHeight: petCanvas ? petCanvas.height : 0,
     };
   }
 

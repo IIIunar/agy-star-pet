@@ -287,7 +287,7 @@ ${engineRaw}
       })();
 
       const pet = createPetEngine({
-        meta: { version: '0.1.0', styleId: 'agy-ui-kit-style' },
+        meta: { version: '2.1.0', styleId: 'agy-ui-kit-style' },
         atlasMeta: ATLAS.meta,
         atlasDataUri: ATLAS.dataUri,
         eggsAtlas: EGGS_ATLAS,

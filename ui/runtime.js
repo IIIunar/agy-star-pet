@@ -266,6 +266,16 @@ return function createRuntime({
   }
 
   function pollDomHostSignals() {
+    try {
+      if (typeof document !== 'undefined') {
+        if (!document.getElementById(meta.styleId)) {
+          ensureStyleTag(cssText);
+        }
+        if (document.documentElement && !document.documentElement.getAttribute(meta.attr)) {
+          applyConfigAttributes(activeConfig);
+        }
+      }
+    } catch {}
     const convId = readDomConversationId();
     if (convId !== lastReportedConvId) {
       lastReportedConvId = convId;
@@ -345,9 +355,17 @@ return function createRuntime({
     abortCtl = new AbortController();
     applyConfigAttributes(activeConfig);
     ensureStyleTag(cssText);
-    renderStatusPill(activeConfig);
-    if (petEngine && activeConfig.pet?.enabled !== false) {
-      petEngine.mount();
+    const mountBodyUi = () => {
+      if (!document.body) return;
+      renderStatusPill(activeConfig);
+      if (petEngine && activeConfig.pet?.enabled !== false) {
+        petEngine.mount();
+      }
+    };
+    if (document.body) {
+      mountBodyUi();
+    } else if (typeof document.addEventListener === 'function') {
+      document.addEventListener('DOMContentLoaded', mountBodyUi, { once: true, signal: abortCtl.signal });
     }
 
     pollDomHostSignals();
@@ -408,11 +426,68 @@ return function createRuntime({
     }
   }
 
+  function getHealth() {
+    const stage = typeof document !== 'undefined' ? document.getElementById('agy-ui-kit-pet-stage') : null;
+    const canvas = typeof document !== 'undefined' ? document.getElementById('agy-ui-kit-pet-canvas') : null;
+    const ps = petEngine && typeof petEngine.getState === 'function' ? petEngine.getState() : null;
+    const petEnabled = activeConfig.pet?.enabled !== false;
+    const hidden = Boolean(typeof document !== 'undefined' && document.hidden);
+    const now = Date.now();
+    let stageVisible = Boolean(stage);
+    if (stage && typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+      try {
+        const cs = window.getComputedStyle(stage);
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || String(cs.opacity) === '0')) {
+          stageVisible = false;
+        }
+      } catch {}
+    }
+    const stageConnected = Boolean(stage && (typeof stage.isConnected === 'boolean' ? stage.isConnected : Boolean(stage.parentNode)));
+    const canvasConnected = Boolean(canvas && (typeof canvas.isConnected === 'boolean' ? canvas.isConnected : Boolean(canvas.parentNode)));
+    const mountAt = Number(ps?.mountAt || 0);
+    const lastHeartbeatAt = Number(ps?.lastHeartbeatAt || 0);
+    const renderCount = Number(ps?.renderCount || 0);
+    const rafActive = Boolean(ps?.rafActive);
+    const canvasWidth = Number(canvas?.width || 0);
+    const canvasHeight = Number(canvas?.height || 0);
+    const focused =
+      typeof document !== 'undefined' && typeof document.hasFocus === 'function'
+        ? Boolean(document.hasFocus())
+        : true;
+    const inBootGrace = mountAt > 0 && now - mountAt < 3500;
+    const heartbeatFresh =
+      hidden ||
+      inBootGrace ||
+      (!focused && rafActive) ||
+      (rafActive && lastHeartbeatAt > 0 && now - lastHeartbeatAt < 6000);
+    const canvasPainted = hidden || inBootGrace || (renderCount > 0 && canvasWidth > 0 && canvasHeight > 0);
+    const alive = petEnabled
+      ? Boolean(stageConnected && canvasConnected && stageVisible && ps?.mounted && rafActive && heartbeatFresh && canvasPainted)
+      : true;
+    return {
+      alive,
+      hash: meta.hash,
+      version: meta.version,
+      hidden,
+      focused,
+      rafActive,
+      stageConnected,
+      canvasConnected,
+      stageVisible,
+      renderCount,
+      canvasWidth,
+      canvasHeight,
+      lastHeartbeatAt,
+      heartbeatAgeMs: lastHeartbeatAt > 0 ? Math.max(0, now - lastHeartbeatAt) : -1,
+    };
+  }
+
   return {
     meta,
     mount,
     update,
     unmount,
+    getHealth,
     pet: petEngine,
     receiveBridgeReply: handleSidecarReply,
     receiveHostState,

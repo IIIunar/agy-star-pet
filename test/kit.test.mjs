@@ -3006,3 +3006,278 @@ test('v16 Clean Production Right-Click Menu (enableTestMenu: false vs true)', ()
 
   vm.runInNewContext(buildTeardownExpression(), windowObj);
 });
+
+test('v16.1 Live AGY Host Signal Transitions (enableTestMenu: false) never crash stepFrame loop', () => {
+  const { windowObj, document, tickRaf } = makeMockDom();
+  let hostStop = false;
+  let hostThinking = false;
+  const origQuerySelector = document.querySelector;
+  document.querySelector = (sel) => {
+    if (typeof sel === 'string' && sel.includes('Stop') && hostStop) return { tagName: 'BUTTON' };
+    if (typeof sel === 'string' && sel.includes('Thinking') && hostThinking) return { tagName: 'DIV' };
+    return origQuerySelector ? origQuerySelector(sel) : null;
+  };
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+  assert.equal(pet.getState().enableTestMenu, false);
+
+  let simNow = Math.max(1000, performance.now() + 900);
+  // 1. Transition idle -> thinking while enableTestMenu === false
+  hostStop = true;
+  hostThinking = true;
+  simNow += 900;
+  tickRaf(simNow);
+  assert.equal(pet.getState().hostStatus, 'thinking');
+  assert.equal(pet.getState().moduleKey, 'slime_melt');
+
+  // 2. Transition thinking -> working while enableTestMenu === false
+  hostThinking = false;
+  simNow += 900;
+  tickRaf(simNow);
+  assert.equal(pet.getState().hostStatus, 'working');
+  assert.equal(pet.getState().moduleKey, 'slime_idle');
+
+  // 3. Transition working -> idle while enableTestMenu === false (never throws ReferenceError in stepFrame!)
+  hostStop = false;
+  simNow += 900;
+  tickRaf(simNow);
+  assert.equal(pet.getState().hostStatus, 'idle');
+  assert.ok(['slime_pet', 'slime_idle'].includes(pet.getState().moduleKey));
+
+  // Ensure petCanvas actually painted and scaled
+  const petCanvas = document.getElementById('agy-ui-kit-pet-canvas');
+  assert.ok(petCanvas.width > 300, 'petCanvas must resize & paint normally during hostStatus transitions');
+
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v2.1 Anti-Vanish: stepFrame exception recovery, detached stage self-heal, & runtime.getHealth()', () => {
+  const { windowObj, document, tickRaf } = makeMockDom();
+  let throwOnce = false;
+  const origQuerySelector = document.querySelector;
+  document.querySelector = (sel) => {
+    if (throwOnce) {
+      throwOnce = false;
+      throw new Error('simulated transient host DOM mutation crash');
+    }
+    return origQuerySelector ? origQuerySelector(sel) : null;
+  };
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const kit = windowObj[KIT_NAMESPACE];
+  const pet = kit.pet;
+
+  let simNow = Math.max(1000, performance.now() + 100);
+  tickRaf(simNow);
+  const rcBefore = pet.getState().renderCount;
+  assert.ok(rcBefore >= 1, 'initial frame must paint');
+  assert.equal(pet.getState().rafActive, true);
+
+  // 1. Throw mid-stepFrame -> rAF loop MUST survive, increment stepErrorCount, and paint on next frame!
+  throwOnce = true;
+  simNow += 950; // triggers detectHostSignal() -> document.querySelector -> throws once
+  assert.doesNotThrow(() => tickRaf(simNow));
+  assert.equal(pet.getState().stepErrorCount, 1, 'exception must be caught and counted');
+  assert.equal(pet.getState().rafActive, true, 'rAF MUST stay scheduled after transient exception');
+
+  simNow += 32;
+  tickRaf(simNow);
+  assert.ok(pet.getState().renderCount > rcBefore, 'pet must immediately resume painting on the next frame');
+
+  // 2. Host DOM detaches stageEl and hides it -> next stepFrame MUST self-heal and re-attach!
+  const stage = document.getElementById('agy-ui-kit-pet-stage');
+  assert.ok(stage);
+  stage.style.display = 'none';
+  stage.remove();
+  assert.equal(document.getElementById('agy-ui-kit-pet-stage'), null);
+
+  simNow += 32;
+  tickRaf(simNow);
+  const healedStage = document.getElementById('agy-ui-kit-pet-stage');
+  assert.ok(healedStage, 'detached stageEl must self-heal back into document.body');
+  assert.equal(healedStage.style.display, 'block', 'hidden stageEl display must be restored');
+
+  // 3. runtime.getHealth() accurately reports live health
+  const health = kit.getHealth();
+  assert.equal(health.alive, true);
+  assert.equal(health.hash, payload.hash);
+  assert.equal(health.rafActive, true);
+  assert.equal(health.stageConnected, true);
+  assert.ok(health.renderCount > rcBefore);
+
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v2.1 Anti-Vanish: off-screen drawer composer rejection, viewport clamp, & minimized 0x0 window guard', () => {
+  const { windowObj, document, tickRaf } = makeMockDom();
+  windowObj.innerWidth = 1440;
+  windowObj.innerHeight = 900;
+
+  // Off-screen left slide drawer with data-testid="agent-input-box" (left = -960!)
+  const offscreenDrawer = document.createElement('div');
+  offscreenDrawer.setAttribute('data-testid', 'agent-input-box');
+  offscreenDrawer.getBoundingClientRect = () => ({ left: -960, top: 810, width: 600, height: 80, right: -360, bottom: 890 });
+  document.body.appendChild(offscreenDrawer);
+
+  // Off-screen right tab
+  const rightOffscreen = document.createElement('div');
+  rightOffscreen.setAttribute('data-testid', 'agent-input-box');
+  rightOffscreen.getBoundingClientRect = () => ({ left: 1600, top: 810, width: 600, height: 80, right: 2200, bottom: 890 });
+  document.body.appendChild(rightOffscreen);
+
+  // Real visible composer
+  const realComposer = document.createElement('div');
+  realComposer.setAttribute('data-testid', 'agent-input-box');
+  realComposer.style.border = '1px solid rgba(255,255,255,0.16)';
+  realComposer.getBoundingClientRect = () => ({ left: 420, top: 790, width: 600, height: 90, right: 1020, bottom: 880 });
+  document.body.appendChild(realComposer);
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+
+  let simNow = Math.max(1000, performance.now() + 100);
+  tickRaf(simNow);
+  const stage = document.getElementById('agy-ui-kit-pet-stage');
+  assert.equal(stage.style.left, '420px', 'off-screen left/right composers must NEVER hijack pet stage');
+  const savedLeft = stage.style.left;
+  const savedX = pet.getState().x;
+
+  // Minimize Electron window (0x0 viewport) -> syncStagePosition must preserve coordinates!
+  windowObj.innerWidth = 0;
+  windowObj.innerHeight = 0;
+  windowObj.dispatchEvent('resize', {});
+  simNow += 300;
+  tickRaf(simNow);
+  assert.equal(stage.style.left, savedLeft, 'minimized 0x0 viewport must NOT corrupt stageEl.style.left');
+  assert.ok(Number.isFinite(pet.getState().x) && pet.getState().x > 0, 'pet x must remain finite & positive while minimized');
+  assert.equal(pet.getState().x, savedX);
+
+  // Restore viewport -> pet stays cleanly visible inside viewport
+  windowObj.innerWidth = 1440;
+  windowObj.innerHeight = 900;
+  windowObj.dispatchEvent('resize', {});
+  simNow += 300;
+  tickRaf(simNow);
+  assert.equal(stage.style.left, '420px');
+
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v2.1 Anti-Vanish: idle Easter egg falls back to main atlas cleanly when eggsImg has not loaded yet', () => {
+  const { windowObj, document, tickRaf, getPetCanvasOps } = makeMockDom();
+  let pendingEggImg = null;
+  let imgCount = 0;
+  windowObj.Image = class StagedMockImage {
+    set src(v) {
+      this._src = v;
+      imgCount += 1;
+      if (imgCount === 1) {
+        // Main atlas loads immediately
+        if (typeof this.onload === 'function') this.onload();
+      } else {
+        // Eggs atlas stays pending to simulate delayed decode or transient failure
+        pendingEggImg = this;
+      }
+    }
+  };
+
+  const payload = assemblePayload(ROOT_DIR);
+  vm.runInNewContext(payload.expression, windowObj);
+  const pet = windowObj[KIT_NAMESPACE].pet;
+
+  assert.equal(pet.getState().atlasReady, true);
+  assert.equal(pet.getState().eggsReady, false);
+
+  // Activate idle-sleep Easter egg while eggsReady is false -> MUST still render fallback slime, NOT blank!
+  pet.play('egg_slime_blanket');
+  let simNow = Math.max(1000, performance.now() + 100);
+  tickRaf(simNow);
+  assert.ok(pet.getState().renderCount >= 1, 'fallback render must paint when eggsReady === false');
+  assert.ok(getPetCanvasOps().includes('drawImage'), 'petCanvas must draw fallback sprite instead of going blank');
+
+  // Once eggsImg finishes loading, eggsReady flips true seamlessly
+  assert.ok(pendingEggImg);
+  pendingEggImg.onload();
+  simNow += 32;
+  tickRaf(simNow);
+  assert.equal(pet.getState().eggsReady, true);
+  assert.ok(pet.getState().renderCount >= 2);
+
+  vm.runInNewContext(buildTeardownExpression(), windowObj);
+});
+
+test('v2.1 Sidecar Resilience: concurrent injectIntoEntry mutex & unresponsive zombie session drop', async () => {
+  const daemon = new BridgeDaemon({ rootDir: ROOT_DIR, watchFiles: false, logger: () => {} });
+  daemon.running = true;
+  const payload = daemon.rebuildPayload();
+
+  // 1. Concurrent injectIntoEntry calls must serialize & coalesce (only 1 Runtime.evaluate!)
+  let evalCount = 0;
+  let releaseEval;
+  const gate = new Promise((resolve) => { releaseEval = resolve; });
+  const entry = {
+    id: 'win-mutex',
+    title: 'Antigravity',
+    hash: null,
+    injecting: null,
+    failCount: 0,
+    conversationId: '',
+    lastHostSnapshotJson: '',
+    conn: {
+      closed: false,
+      close() { this.closed = true; },
+      async evaluate(expr) {
+        if (typeof expr === 'string' && expr.includes('CREATE_PET_ENGINE')) {
+          evalCount += 1;
+          await gate;
+          return { ok: true };
+        }
+        if (typeof expr === 'string' && expr.includes('agy-ui-kit-pet-stage') && expr.includes('alive:')) {
+          return { alive: true, hash: payload.hash };
+        }
+        return undefined;
+      },
+    },
+  };
+  daemon.sessions.set(entry.id, entry);
+
+  const p1 = daemon.injectIntoEntry(entry, false);
+  const p2 = daemon.injectIntoEntry(entry, false);
+  const p3 = daemon.injectIntoEntry(entry, true);
+  releaseEval();
+  await Promise.all([p1, p2, p3]);
+  assert.equal(evalCount, 1, 'concurrent injections for identical healthy hash must coalesce into a single evaluate');
+
+  // 2. Repeated unresponsive inject timeouts drop zombie session so next tick reconnects cleanly!
+  const zombie = {
+    id: 'win-zombie',
+    title: 'Antigravity',
+    hash: null,
+    injecting: null,
+    failCount: 0,
+    conversationId: '',
+    lastHostSnapshotJson: '',
+    conn: {
+      closed: false,
+      close() { this.closed = true; },
+      async evaluate() {
+        throw new Error('CDP call timed out: Runtime.evaluate');
+      },
+    },
+  };
+  daemon.sessions.set(zombie.id, zombie);
+
+  await daemon.injectIntoEntry(zombie, true);
+  assert.equal(zombie.failCount, 1);
+  assert.equal(daemon.sessions.has(zombie.id), true, 'single transient error keeps session for one retry');
+
+  await daemon.injectIntoEntry(zombie, true);
+  assert.equal(zombie.conn.closed, true, '2nd consecutive inject failure must close zombie CDP connection');
+  assert.equal(daemon.sessions.has(zombie.id), false, 'zombie session must be evicted so next tick reconnects');
+
+  daemon.running = false;
+});
